@@ -1,0 +1,1173 @@
+\documentclass[journal,onecolumn,11pt]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+% Local: figures in runs/workshop6/figures/  Overleaf: figures/ (see scripts/pack_report.py)
+\graphicspath{{../runs/workshop6/figures/}{figures/}}
+
+% ---------------------------------------------------------------------------
+% Every number quoted in the text comes from generated/macros.tex, which is
+% written by  python src/w6/make_report_w6.py  from the files in runs/workshop6/
+% (themselves written by transfer.py and evaluate_medical.py).
+% The CartPole numbers of Sections IV-V come from the earlier workshop reports.
+% ---------------------------------------------------------------------------
+\input{../runs/workshop6/generated/macros.tex}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+\newcommand{\figc}[4]{%
+  \begin{figure}[!t]
+    \centering
+    \includegraphics[width=#1]{#2.png}
+    \caption{#3}
+    \label{#4}
+  \end{figure}}
+
+\begin{document}
+
+\title{From CartPole Failure Prediction to Paediatric Pneumonia Detection:\\ Domain Transfer, Clinical Evaluation and Deployment Assessment on PneumoniaMNIST}
+
+\author{Miguel Angel Torres Ramirez, Cristian David Romero Gil, and Omar Esteban Pe\~na Sanchez%
+\thanks{The authors are with the Department of Computer Engineering, Universidad Distrital
+Francisco Jos\'e de Caldas, Bogot\'a, Colombia (e-mail: migatorresr@udistrital.edu.co;
+cdromerog@udistrital.edu.co; oepenas@udistrital.edu.co). Machine Learning course, Workshop~6
+(final report), Group~5.}}
+
+\markboth{Machine Learning -- Workshop 6, Group 5}{Torres, Romero and Pe\~na: From CartPole to Paediatric Pneumonia}
+
+\maketitle
+
+\begin{abstract}
+Five workshops built and evaluated failure predictors for the CartPole system: classical baselines,
+an LSTM, a reinforcement-learning controller, autoencoders and generative adversarial networks.
+This final report transfers those techniques to paediatric pneumonia detection on chest
+radiographs (PneumoniaMNIST: \nTrain{} training, \nVal{} validation and \nTest{} test images) and
+evaluates the result as a clinical tool. We test weight transfer (the Workshop~2 LSTM reading the
+image row by row, frozen or fine-tuned, against random-weight controls) and method transfer
+(Workshop~1 protocol and classical models, Workshop~2 training recipe, Workshop~4 autoencoder
+pre-training and anomaly detection, Workshop~5 WGAN-GP synthetic radiographs), with X-ray-specific
+preprocessing (CLAHE), anatomy-preserving augmentation and class weighting. The selected model, a
+small CNN trained from scratch with the Workshop~2 recipe, reaches test ROC-AUC \selAUC{} (95\% CI
+\selAUClo--\selAUChi) and accuracy \DefAcc{} at $t=0.5$, above the published ResNet baselines (AUC
+0.944--0.962). At a screening operating point it detects \ScrSens{} of pneumonias with specificity
+\ScrSpec. Weights from CartPole carried measurable but insufficient signal (frozen LSTM
+\aucRowFrozen{} against \aucRowRandom{} with random weights), and autoencoder pre-training and
+synthetic data were neutral: what transferred was the method. The clinical evaluation exposes
+what the AUC hides. Thresholds chosen on validation did not all hold on the separately collected
+test set, PPV falls to \YouPPVfive{} at 5\% prevalence, and a hidden-stratification audit finds a
+cluster of normal radiographs with specificity \clusterASpec. Grad-CAM maps pass faithfulness and
+randomisation checks and reveal a shortcut on framed images. A structured deployment assessment
+(regulatory pathway, privacy, fairness, explainability, monitoring) concludes that the model is a
+promising triage aid that is not ready for clinical use.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+domain transfer, transfer learning, chest radiography, pneumonia, PneumoniaMNIST, clinical metrics,
+Grad-CAM, hidden stratification, calibration, software as a medical device.
+\end{IEEEkeywords}
+
+%% ======================================================================
+\section{Introduction}
+Over five workshops, this project studied one problem in one domain: predicting, from the recent
+history of a CartPole system, whether the pole will fall or the cart will leave the track within
+the next five steps \cite{barto1983,brockman2016}. The problem has the features of a monitoring task
+in medicine. Positive events are rare (about 5\% of the states), the cost of a missed alarm is much
+higher than the cost of a false one, and the decision must be taken from a short window of noisy
+observations. Workshop~1 built classical baselines with validation-chosen thresholds. Workshop~2
+trained a stacked LSTM on 16-step windows (test F1 $=0.865$, PR-AUC $=0.956$). Workshop~3
+trained a deep Q-network controller and used the predictors as safety monitors. Workshop~4 learned
+label-free representations with autoencoders and variational autoencoders and used them as anomaly
+detectors, and Workshop~5 trained generative adversarial networks to synthesise labelled
+trajectories for data augmentation.
+
+This final workshop asks whether any of that work is useful in healthcare. Medical artificial
+intelligence (AI) is one of the areas where machine learning can do the most good and the most
+harm. Pneumonia is the largest single infectious cause of death in children: it killed 740,180
+children under five years of age in 2019, 14\% of all deaths in that age group \cite{who2022}.
+Chest radiography is the most widely used imaging test for confirming it, but reading paediatric
+radiographs is hard. Even experienced readers agree only moderately on the key findings
+\cite{neuman2012}, and many of the settings with the highest burden have few radiologists. A
+reliable model could prioritise worklists, act as a second reader, or support clinicians where no
+radiologist is available. An unreliable model could send sick children home, and could do so
+silently and systematically for a subgroup of patients \cite{oakdenrayner2020}.
+
+We therefore adapt our techniques to PneumoniaMNIST \cite{yang2023,kermany2018}: 5,856 paediatric
+chest radiographs labelled normal or pneumonia, with the standard MedMNIST split and published
+baselines. The central questions of the workshop are: \emph{how do our learned techniques transfer to
+a medical application, can we explain the model's decisions to clinicians, and which regulatory and
+ethical challenges must be addressed before clinical deployment?}
+
+The CartPole models read five-channel time series, so almost none of their \emph{weights} can be
+applied to two-dimensional images. Most of what can transfer is \emph{method}: how to split the data
+without leakage, how to handle imbalance, how to choose thresholds on validation data, how to
+pre-train without labels and how to generate synthetic data. We test both kinds of transfer
+explicitly. The Workshop~2 LSTM weights are reused by reading the image row by row, and the
+Workshop~1, 2, 4 and 5 methods are reused as classical baselines, as the training recipe, as
+autoencoder pre-training and anomaly detection, and as a WGAN-GP that generates synthetic
+radiographs.
+
+The contributions of this report are:
+\begin{enumerate}
+\item a documented transfer study with five sources (W1, W2 weights, W2 recipe, W4 and W5),
+three transfer strategies (feature reuse, fine-tuning and architecture modification) and controls
+that separate what each component contributes;
+\item a medical data pipeline with modality-specific preprocessing (contrast stretching and CLAHE),
+anatomy-preserving augmentation and explicit handling of the class imbalance;
+\item a clinical evaluation framework: sensitivity, specificity, PPV and NPV at four operating
+points chosen on validation data, bootstrap confidence intervals, prevalence-adjusted predictive
+values, calibration and decision-curve analysis, and a comparison with seven published baselines;
+\item an interpretability analysis with Grad-CAM and occlusion maps on 15 reviewed cases, tested
+for faithfulness, for sanity under model randomisation and for attention outside the thorax;
+\item four ablations, a hidden-stratification audit and a structured deployment assessment that
+covers the clinical problem, failure modes, regulation, privacy, fairness, explainability and
+operations.
+\end{enumerate}
+
+
+%% ======================================================================
+\section{Background}
+\subsection{Medical Imaging Modalities}
+Medical images differ from natural photographs in ways that matter for transfer. Projection
+radiography (X-ray) produces a two-dimensional map of X-ray attenuation, with bone bright, air dark and
+soft tissue in between. It is cheap, fast and available almost everywhere, which makes the chest
+radiograph the most frequent imaging examination. Computed tomography (CT) reconstructs
+three-dimensional attenuation volumes in calibrated Hounsfield units, so its preprocessing is
+\emph{windowing} to a tissue range. Magnetic resonance imaging (MRI) has arbitrary, scanner-dependent
+intensities that require per-volume normalisation. Ultrasound is real-time and operator-dependent,
+and is corrupted by speckle noise. Endoscopy and digital pathology produce colour images with
+very different statistics again. Each modality has its own resolution (a native chest radiograph is
+typically 2,000--3,000 pixels per side), its own artefacts and its own acquisition variability across
+scanners and hospitals. The MedMNIST collection \cite{yang2023} standardises twelve 2-D and six 3-D
+datasets of these modalities to small resolutions so that methods can be compared under a common
+protocol. We use its chest-radiograph subset, PneumoniaMNIST.
+
+\subsection{Pneumonia and the Chest Radiograph}
+Pneumonia is an infection of the lung parenchyma. On a frontal chest radiograph its typical signs
+are areas of increased opacity: lobar or segmental \emph{consolidation} (more often bacterial) and
+diffuse \emph{interstitial} patterns (more often viral), sometimes with air bronchograms or
+effusion. The WHO clinical definition for children relies on cough or difficult breathing with
+fast breathing or chest indrawing \cite{who2022}. The radiograph is used to confirm the diagnosis,
+judge its extent and detect complications. Reading paediatric films is difficult. In a study of
+paediatric emergency radiographs, the agreement between radiologists was substantial for alveolar
+infiltrates ($\kappa=0.69$), only moderate for ``any infiltrate'' ($\kappa=0.47$) and poor for
+interstitial infiltrates ($\kappa=0.14$) \cite{neuman2012}. The reference labels of any dataset
+therefore carry noise, and a model cannot be expected to agree with them more closely than
+radiologists agree with each other.
+
+\subsection{Clinical Workflow}
+A radiograph is acquired by a technologist, stored in the picture archiving and communication
+system (PACS) and added to a radiologist's worklist. The radiologist writes a report, and the
+treating clinician combines it with the history, the examination and laboratory tests to decide on
+treatment, typically antibiotics, admission or discharge. An AI system can enter this pipeline at
+three points:
+(i) \emph{triage}, re-ordering the worklist so that likely positives are read first;
+(ii) \emph{second reader}, a concurrent or post-hoc check that flags possible misses; and
+(iii) \emph{decision support where no radiologist is available}, for example for a primary-care
+physician or an emergency doctor at night. These uses need different operating points. Triage and
+rule-out need high sensitivity, a second reader needs high specificity so that it does not flood
+the radiologist with alarms, and autonomous support needs both, together with calibrated
+probabilities and explanations.
+
+\subsection{Regulatory Landscape}
+Software intended to diagnose or inform the treatment of disease is a medical device
+(\emph{software as a medical device}, SaMD). The International Medical Device Regulators Forum
+(IMDRF) grades SaMD risk by the significance of the information it provides (treat or diagnose,
+drive management, inform management) and by the seriousness of the condition \cite{imdrf2014}. In
+the United States, the Food and Drug Administration (FDA) clears moderate-risk devices with a
+substantially equivalent predicate through the 510(k) pathway, uses the De~Novo pathway for novel
+moderate-risk devices without a predicate, and requires premarket approval (PMA) for high-risk
+devices. Most radiology AI devices have reached the market through 510(k), often with
+retrospective, single-site evidence \cite{wu2021}. Machine-learning devices raise a specific
+problem: they can change after clearance. The FDA's 2019 discussion paper \cite{fda2019} and its
+January 2021 action plan \cite{fda2021} led to the final guidance on \emph{predetermined change
+control plans} (PCCP) of December 2024 \cite{fda2024}, which lets a manufacturer specify in
+advance which model updates it will make and how it will validate them.
+
+In the European Union, diagnostic software is classified under Rule~11 of the Medical Device
+Regulation (EU) 2017/745 \cite{mdr2017}, and AI components of such devices are high-risk systems
+under the AI Act, Regulation (EU) 2024/1689 \cite{aiact2024}. In Colombia, the country of this
+course, Decreto 4725 de 2005 includes software in the definition of a medical device subject to
+sanitary registration by INVIMA \cite{decreto4725}. Patient data are protected by HIPAA in the
+United States \cite{hipaa}, by the GDPR in Europe \cite{gdpr2016} and by Ley Estatutaria 1581 de
+2012 in Colombia \cite{ley1581}, which treats health data as sensitive data requiring explicit
+consent.
+
+
+%% ======================================================================
+\section{Baseline Methods}
+\subsection{Workshop 1 in the Original Domain}
+The Workshop~1 dataset has 35,874 CartPole states from 400 episodes, generated with a mixed
+noisy-expert/random policy. A state is labelled positive if the episode fails within five steps,
+which gives 5.5\% positives. The data are split by \emph{episode} (70/15/15), so consecutive,
+nearly identical states never cross the boundary between training and evaluation. This is the
+same leakage that splitting radiographs by image rather than by patient would cause in a medical
+dataset. Three classical models were trained on 16 engineered features: logistic regression,
+random forest and gradient boosting. Imbalance was handled with class weights, and the decision
+threshold was chosen on validation. Gradient boosting was the best baseline (test ROC-AUC 0.996,
+PR-AUC 0.935, F1 0.860). These are the methods that Section~\ref{sec:w1transfer} applies to the
+radiographs.
+
+\subsection{Published Medical Imaging Benchmarks}
+\label{sec:published}
+MedMNIST v2 \cite{yang2023} reports PneumoniaMNIST results on the same 624 test images for
+ResNet-18 and ResNet-50 \cite{he2016}, at 28~px and at 224~px, and for three AutoML systems
+(Table~\ref{tab:master}). The ResNets reach test AUC 0.944--0.962 and accuracy 0.854--0.884,
+and Google AutoML Vision reaches the best published values (AUC 0.991, accuracy 0.946). MedMNIST
+reports accuracy at the 0.5 threshold, so we report our accuracy at the same threshold when
+comparing. Kermany \emph{et al.} \cite{kermany2018}, who collected the data, fine-tuned an
+ImageNet-pre-trained InceptionV3 on the full-resolution images and reported 92.8\% accuracy on this
+test set.
+
+\textbf{Radiologist performance.} No reader study has been published for this dataset, so a direct
+comparison with radiologists is not possible. Two other studies bound what ``radiologist level''
+means. On paediatric emergency radiographs, radiologists agree with each other with
+$\kappa=0.69$ for alveolar infiltrates and $\kappa=0.47$ for any infiltrate \cite{neuman2012}.
+On the adult ChestX-ray14 data, four radiologists reached an average F1 of 0.387 (95\% CI
+0.330--0.442) for pneumonia, against 0.435 for the CheXNet model \cite{rajpurkar2017}. That task
+is harder (pneumonia among 14 findings, labels mined from text reports), so the numbers are not
+comparable with ours. Both studies show that the reference standard itself is uncertain.
+
+\subsection{Workshop 1 Methods on the Radiographs}
+\label{sec:w1transfer}
+Applied to the 784 pixels of the 28~px images with the Workshop~1 protocol, the three classical
+models are already strong: test AUC \aucWoneLR{} (logistic regression), \aucWoneRF{} (random
+forest) and \aucWoneGB{} (gradient boosting). These values are similar to the published
+ResNet-18 at 28~px (0.944). Their validation AUC, however, is \valaucWoneLR--\valaucWoneGB{}, much
+higher than on test. This first sign of the validation-to-test shift recurs for every model
+(Section~\ref{sec:eval}).
+
+
+%% ======================================================================
+\section{Domain-Specific Models in the Original Domain}
+Table~\ref{tab:original} summarises the earlier workshops on the same CartPole test states, and
+this section recalls what each one contributed to the transfer.
+
+\textbf{Workshop 2: deep sequence model.} A two-layer LSTM \cite{hochreiter1997} (64 hidden
+units, 53,569 parameters) reads past-only windows of 16 raw steps and outputs the probability of
+failure within five steps. It was trained with AdamW \cite{loshchilov2019}, a cosine schedule,
+gradient clipping, a class-weighted loss and early stopping on validation F1. It reached test
+ROC-AUC 0.997, PR-AUC 0.956 and F1 0.865, the best predictor of the project. Its training recipe is
+reused unchanged for every network in this report, and its weights are the subject of the Row-LSTM
+transfer.
+
+\textbf{Workshop 3: reinforcement learning.} A deep Q-network \cite{mnih2015} learned to
+\emph{avoid} failures instead of predicting them, with a reward shaped by the distance to the
+failure limits. The selected agent survived 498.1 of 500 steps on average on 100 held-out initial
+states (97\% success), and the Workshop~1 and~2 predictors were used to measure how often it
+entered dangerous states. Single-image diagnosis is not a sequential decision problem, so this
+workshop has no direct counterpart in the medical task (Section~\ref{sec:nottransfer}). Its
+lesson, that a monitor must be validated on the policy it monitors, reappears in the deployment
+assessment.
+
+\textbf{Workshop 4: autoencoders.} Autoencoders and $\beta$-VAEs \cite{kingma2014} were trained
+without labels. Trained on safe states only, the VAE detected pre-failure states with ROC-AUC
+0.961 (reconstruction plus KL), far below the supervised models (PR-AUC 0.674 against 0.956).
+The latent-space analysis showed that label-free codes are organised by the dominant physical
+variables rather than by risk. Both techniques, label-free pre-training and normal-only anomaly
+detection, are transferred.
+
+\textbf{Workshop 5: generative adversarial networks.} A WGAN-GP \cite{gulrajani2017} produced
+labelled CartPole windows of much higher quality than a vanilla GAN \cite{goodfellow2014}
+(Fr\'echet distance 0.137 against 0.493), and a conditional WGAN-GP was better still (0.081).
+The vanilla GAN never produced the minority class. Augmenting the LSTM's training data did not
+help: vanilla and conditional samples were neutral (F1 0.854 and 0.842 against 0.849), and
+unconditional WGAN-GP samples hurt (0.804) because their labels were unreliable. The WGAN-GP
+objective and the lesson that synthetic data must have correct labels and be checked against
+domain constraints are transferred.
+
+\begin{table}[!t]
+\caption{Original Domain (CartPole Failure Prediction): Cumulative Test Results of Workshops 1--5 on the Same 5,330 Test States (Threshold Selected on Validation; W5: Mean of Three Seeds)}
+\label{tab:original}
+\centering
+\begin{tabular}{llcccc}
+\hline
+\textbf{WS} & \textbf{Model} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Recall} & \textbf{F1} \\ \hline
+\input{../runs/workshop6/generated/tab_original.tex}
+\end{tabular}
+\end{table}
+
+\subsection{What Does Not Transfer}
+\label{sec:nottransfer}
+Two parts of the project have no meaningful medical counterpart here. The DQN controller of
+Workshop~3 solves a sequential control problem, and a single radiograph offers neither actions
+nor dynamics. The physics-based checks of Workshop~5 rely on known equations of motion, and no
+such equations exist for radiographic appearance. The closest analogue is anatomical
+plausibility, which Section~\ref{sec:xai} approximates with a border-attention measure. We
+report these as negative results rather than force an artificial use.
+
+
+%% ======================================================================
+\section{Medical Domain Transfer}
+\label{sec:transfer}
+\subsection{Which Components Can Transfer?}
+Table~\ref{tab:components} lists the components of Workshops~1--5 and how each one maps to chest
+radiographs. The source and target domains share almost nothing at the input level: five
+physical channels over 16 time steps against $64\times64$ pixels of X-ray attenuation. The
+\emph{weights} of the CartPole models are therefore not expected to transfer. Raghu \emph{et
+al.} \cite{raghu2019} found that even ImageNet weights help less in medical imaging than is often
+assumed. What does transfer is the problem structure: a rare or costly class, decisions at a
+threshold, label noise and the need for honest validation. Our methodological components were
+built for exactly that structure.
+
+\begin{table}[!t]
+\caption{Components of Workshops 1--5 and Their Transfer to Chest Radiographs}
+\label{tab:components}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{p{0.06\textwidth}p{0.28\textwidth}p{0.17\textwidth}p{0.38\textwidth}}
+\hline
+\textbf{WS} & \textbf{Component} & \textbf{Kind of transfer} & \textbf{Implementation for X-rays} \\ \hline
+W1 & Leakage-free split, validation thresholds, class weighting, PR-AUC, classical models & Method & LR / RF / GB on the 784 pixels of the 28~px images; every threshold chosen on validation \\ \hline
+W2 & LSTM weights (2 layers, 64 units) & Weights (feature reuse, fine-tuning) & Row-LSTM: each image row $\rightarrow$ linear adapter $\rightarrow$ 5 channels $\rightarrow$ the W2 LSTM, frozen or fine-tuned; random-weight control \\ \hline
+W2 & Training recipe (AdamW, cosine schedule, clipping, early stopping, weighted BCE) & Method & Used unchanged for every supervised network of this workshop \\ \hline
+W3 & DQN controller, reward shaping & Not applicable & No sequential decision problem in single-image diagnosis (discussed in Sec.~\ref{sec:nottransfer}) \\ \hline
+W4 & Autoencoder pre-training without labels & Method + architecture modification & Convolutional AE on the X-rays; its encoder initialises the classifier (frozen or fine-tuned) \\ \hline
+W4 & Anomaly detection trained on the normal class & Method & AE trained on \emph{normal} radiographs only; reconstruction error scores pneumonia \\ \hline
+W5 & WGAN-GP ($\lambda=10$, $n_{\rm critic}=5$) and quality metrics & Method + architecture modification & 2-D WGAN-GP on normal radiographs to rebalance the training set; FD in the classifier's feature space \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Dataset}
+PneumoniaMNIST \cite{yang2023} is the paediatric chest-radiograph collection of Kermany \emph{et
+al.} \cite{kermany2018}: anterior-posterior radiographs of children aged one to five years from
+the Guangzhou Women and Children's Medical Center, labelled normal or pneumonia. MedMNIST
+re-splits the original training images into training (\nTrain{} images, \prevTrain\%
+pneumonia) and validation (\nVal{} images, \prevVal\% pneumonia) sets and keeps the original test
+set (\nTest{} images, \prevTest\% pneumonia) as its test split. We use the official splits
+without modification, so our results are directly comparable with the published benchmarks.
+Model selection, early stopping and every threshold use the validation split only, and the test
+split is used once per model. Three of the released resolutions are used: 28, 64 (the default) and
+128~pixels per side. The files (Zenodo record 10519652) are verified by SHA-256 checksum and are
+not committed to the repository.
+
+Two properties of the data shape the whole study. First, pneumonia is the \emph{majority} class,
+unlike the CartPole failures. The imbalance techniques of Workshops~1 and~2 transfer, but the
+weights invert: the minority class is \emph{normal}. Second, the test set has a different
+prevalence (\prevTest\% against \prevTrain\%) and was curated separately from the training
+images. It is a mild but real distribution shift, and we treat the validation-to-test gap as an
+estimate of how performance degrades when the data change.
+
+\subsection{Medical Data Handling and Preprocessing}
+\textbf{Resolution normalisation.} Every image is used at a fixed size released by MedMNIST
+(bilinear down-sampling of the original radiographs). The default is $64\times64$, which preserves
+lobar opacities while keeping CPU training practical. 28 and 128~px are evaluated as an ablation.
+
+\textbf{X-ray contrast normalisation.} Exposure varies between radiographs (tube current,
+patient size, detector). Each image is first stretched between its 1st and 99th intensity
+percentiles, which removes global exposure differences without being affected by burned-in text
+or markers. Contrast-limited adaptive histogram equalisation (CLAHE, clip limit 0.01)
+\cite{pizer1987} then enhances local contrast, the standard enhancement for chest radiographs
+that makes subtle opacities more visible. Finally the images are standardised with the mean and
+standard deviation of the \emph{training} images. All the statistics are computed on the training
+split only.
+
+\textbf{Anatomy-preserving augmentation.} Generic augmentation for natural images (horizontal
+flips, large rotations, aggressive crops) produces images that cannot occur in practice. A
+flipped chest radiograph shows the heart on the right (dextrocardia), and a $30^\circ$ rotation
+corresponds to no real positioning. Our medical augmentation only simulates acquisition
+variability: rotation within $\pm10^\circ$ (patient rotation), translation within $\pm6\%$ and
+scaling between 0.92 and 1.08 (positioning and distance to the detector), and brightness and
+contrast changes within $\pm10\%$ (exposure). Padding uses the darkest value of the image, as a
+collimated border would. Fig.~\ref{fig:data} shows examples.
+
+\textbf{Class imbalance.} The binary cross-entropy is weighted with
+$w_+=n_{\rm normal}/n_{\rm pneumonia}\approx0.35$, so that both classes contribute equally, which
+is the Workshop~2 recipe with the roles of the classes inverted. Two alternatives are compared in
+the ablations: no balancing, and balancing with synthetic \emph{normal} radiographs from a
+WGAN-GP (the Workshop~5 technique).
+
+\textbf{Annotation quality.} The labels come from the original study, where two expert physicians
+graded every image and a third checked the evaluation set \cite{kermany2018}. Given the reader
+variability reported for paediatric radiographs \cite{neuman2012}, we treat the labels as a noisy
+reference and avoid claims of precision beyond what the confidence intervals support.
+
+\figc{\textwidth}{fig-w6-data}{Data and preprocessing. Rows 1--2: four normal and four pneumonia
+training radiographs before and after percentile stretching and CLAHE. Row 3 (left): the same
+radiograph at the three resolutions used. Rows 3--4 (right): four draws of the medical augmentation
+(anatomy preserved) and of the generic augmentation (flips move the heart to the right).}{fig:data}
+
+\subsection{Models}
+\textbf{PneumoCNN (main classifier).} Four convolutional blocks, each [Conv$3\times3$--BN--ReLU]$\times2$
+followed by $2\times2$ max pooling (16, 32, 64 and 128 channels), global average pooling, dropout
+0.3 and a linear output (one logit). It has \paramsMain{} parameters, deliberately small for
+4.7~k training images and a CPU budget.
+
+\textbf{W4 transfer: convolutional autoencoder.} The same encoder followed by a mirrored decoder
+(bilinear up-sampling and convolutions) is trained for 20 epochs to reconstruct the training
+radiographs, without labels. As in Workshop~4, the autoencoder learns the structure of the data
+before any label is seen. Its encoder then initialises PneumoCNN, either \emph{frozen}, so that only
+the linear head is trained (feature reuse, strategy~a), or \emph{fine-tuned} end to end (hybrid,
+strategy~c). Pre-training on the target domain itself is the medical-specific pre-training that
+Raghu \emph{et al.} recommend over generic ImageNet features \cite{raghu2019}. A second autoencoder,
+trained on \emph{normal} radiographs only, transfers the Workshop~4 anomaly detector. Its
+reconstruction error is the pneumonia score, mapped to a probability with Platt scaling fitted on
+validation.
+
+\textbf{W2 transfer: Row-LSTM.} To test whether the Workshop~2 weights carry any useful
+computation, the image is read as a sequence of 64 rows from top to bottom (architecture
+modification, strategy~b). A trainable linear adapter with layer normalisation maps each
+64-pixel row to the 5 input channels the LSTM expects. The two LSTM layers (64 units) are copied
+from \path{checkpoints/workshop2/model_best.pt}, and a new linear head reads the last hidden
+state. Four variants separate the effect of the weights from that of the architecture: W2
+weights frozen, W2 weights fine-tuned, random weights frozen (control) and random weights
+trained (architecture only).
+
+\textbf{W5 transfer: X-ray WGAN-GP.} The Workshop~5 DCGAN layout in 2-D: a generator from 128-D
+noise through transposed convolutions to $64\times64$ with $\tanh$, and a critic with strided
+convolutions and LeakyReLU without batch normalisation. It is trained with the Workshop~5 WGAN-GP
+objective ($\lambda=10$, five critic steps per generator step, Adam $10^{-4}$, $\beta=(0,0.9)$) on
+the \nNormalTrain{} normal training radiographs, for \ganEpochs{} epochs (\ganUpdates{} generator
+updates). Synthetic normals are added to the training set until the two classes are equal in size.
+
+\textbf{W1 transfer: classical models.} Logistic regression, random forest and gradient boosting
+are trained on the 784 pixels of the 28~px images with the Workshop~1 protocol: class weighting,
+validation thresholds and PR-AUC reporting.
+
+\subsection{Training and Selection Protocol}
+Every supervised network uses the Workshop~2 recipe: AdamW (learning rate $10^{-3}$, weight decay
+$10^{-4}$), a cosine schedule over at most 30 epochs, batch size 64, gradient clipping at 1.0 and
+early stopping with patience 8 on the validation ROC-AUC. The two main designs (fine-tuned
+autoencoder initialisation and training from scratch) are trained with seeds 42, 7 and 99. The
+design with the higher mean validation AUC is selected, and then its seed with the highest
+validation AUC. The test set plays no part in either choice. Ablations and secondary transfers use
+seed 42 and are compared with the seed-42 run of the main design, so that each comparison is
+paired. All computations ran on a CPU (two cores).
+
+\subsection{Transfer Results: What Worked and What Did Not}
+Table~\ref{tab:transfer} and Fig.~\ref{fig:transfer} report every transfer on the test set, and
+Fig.~\ref{fig:training} shows the training curves.
+
+\begin{table*}[!t]
+\caption{Domain-Transfer Results on the PneumoniaMNIST Test Set (624 Images). Val.\ AUC: Validation ROC-AUC (Used for Selection); Sens./Spec.: at the Youden Threshold Chosen on Validation; Acc.: Accuracy at $t=0.5$ (MedMNIST Convention); ECE: Expected Calibration Error. Three-Seed Designs: Mean $\pm$ Std}
+\label{tab:transfer}
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llp{0.12\textwidth}cccccccc}
+\hline
+\textbf{Src.} & \textbf{Model} & \textbf{Strategy} & \textbf{Seeds} & \textbf{Val.\ AUC} & \textbf{Test AUC} & \textbf{PR-AUC} & \textbf{Sens.} & \textbf{Spec.} & \textbf{Acc.} & \textbf{ECE} \\ \hline
+\input{../runs/workshop6/generated/tab_transfer.tex}
+\end{tabular}}
+\end{table*}
+
+\figc{\textwidth}{fig-w6-transfer}{Test ROC-AUC of every transfer strategy, coloured by the
+source workshop (grey: W1, orange: W2, blue: W4, green: W5). Dots: individual seeds of the
+three-seed designs. Red lines: published MedMNIST~v2 baselines on the same test images
+\cite{yang2023}.}{fig:transfer}
+
+\figc{\textwidth}{fig-w6-training}{Training curves. (a) Autoencoder pre-training (W4 technique):
+reconstruction MSE. (b) Validation AUC of the CNN with autoencoder initialisation and from scratch
+(three seeds each). (c) Validation AUC of the four Row-LSTM variants (W2 weights). (d) Wasserstein
+estimate and gradient penalty of the X-ray WGAN-GP (W5 technique).}{fig:training}
+
+\textbf{W4 pre-training with fine-tuning worked best.} Fine-tuning the CNN from the autoencoder initialisation gives a test AUC of
+\aucAE{}~$\pm$~\aucstdAE{} over three seeds. Training the same CNN from scratch with the Workshop~2
+recipe gives \aucScratch{}~$\pm$~\aucstdScratch. The from-scratch design is also slightly better
+on validation (mean AUC \designScratchVal{} against \designAEVal), so the selection protocol
+chooses it, and its seed~\selSeed{} becomes the selected model. The difference between the two
+designs is within the spread across seeds, and the paired ablation of Section~\ref{sec:ablation}
+confirms it. With 4.7~thousand labelled images and a small network, pre-training on the
+same images without labels adds nothing measurable. It does make the probabilities \emph{worse}
+calibrated (ECE 0.068 against 0.042 on average). This is the central finding of the transfer study.
+What transferred from CartPole to radiographs is the \emph{method} (the training recipe, the
+leakage-free protocol, the validation thresholds and the class weighting), not the weights. Both
+CNN designs nevertheless exceed every published ResNet on this test set.
+
+\textbf{Feature reuse alone did not work.} With the pre-trained encoder frozen, so that only the
+linear head is trained on the 128 pooled features, the CNN reaches test AUC \aucAEFrozen{}, below
+the classical models on raw pixels. This matches Workshop~4. Features learned to
+\emph{reconstruct} an image encode its dominant sources of variation (exposure, positioning,
+patient size, rib and diaphragm edges) rather than the subtle opacities that separate the classes,
+so the label-free code is a good starting point for fine-tuning but a poor final representation.
+
+\textbf{The W2 weights carry transferable computation, but no advantage.} With the LSTM frozen, the
+Row-LSTM reaches test AUC \aucRowFrozen{}, while a frozen LSTM with \emph{random} weights reaches
+only \aucRowRandom. Both variants train the same adapter and head, so the difference of
+\(\approx\)0.09 is entirely due to the CartPole weights. The recurrent dynamics learned on cart-pole
+trajectories integrate a sequence of image rows better than random recurrences do. It is the only
+case in this study where weights trained on CartPole transfer measurably. The advantage
+disappears, however, once the LSTM is trained. The fine-tuned W2 weights (\aucRowFinetune) and a
+randomly initialised Row-LSTM (\aucRowScratch) end at the same AUC, and both remain well below the
+CNN, because reading an image as 64 independent rows discards the two-dimensional structure that
+convolutions exploit. This mirrors the conclusion of Raghu \emph{et al.} \cite{raghu2019} for ImageNet
+weights: a pre-trained initialisation gives little benefit when the target task has enough data
+and the architecture is trained end to end.
+
+\textbf{The W1 protocol transferred well.} The classical models with the Workshop~1 protocol reach
+AUC \aucWoneLR--\aucWoneGB{} with 784 raw pixels and no deep learning, comparable to the published
+ResNet-18 at the same resolution. The protocol (stratified, leakage-free splits, class weighting,
+thresholds on validation) transfers as is, but the hand-crafted CartPole features do not.
+
+\textbf{The W4 anomaly detector failed.} An autoencoder trained only on normal radiographs
+reconstructs pneumonia images just as well. Its test AUC is \aucAnomaly, close to chance. In
+CartPole, pre-failure states were rare and extreme, so they sat outside the manifold of safe states.
+Here pneumonia is the \emph{majority} class, and its radiographic signs are low-frequency
+opacities, which an autoencoder reconstructs easily. The reconstruction error is dominated by bone
+edges and acquisition differences rather than by disease. ``Disease = anomaly'' is therefore not a
+transferable assumption for this task.
+
+\textbf{The W5 synthetic data were neutral.} After \ganEpochs{} epochs the X-ray WGAN-GP produces recognisable chest radiographs, with ribs,
+spine, lung fields and diaphragm (Fig.~\ref{fig:gan}). Its Wasserstein estimate falls steadily, as
+in Workshop~5 (Fig.~\ref{fig:training}d). The images are grainy, however, and their mottled texture
+resembles an interstitial pattern. In the feature space of the selected classifier their Fr\'echet
+distance to the real normal test images is \ganFD, against \ganFDfloor{} between real training and
+test normals. The classifier gives them a mean probability of pneumonia of \ganMeanP{} (median \ganMedianP).
+\ganBelowHalf\% fall below $t=0.5$, but only \ganNormal\% fall below the validation Youden
+threshold at which real normal radiographs are recognised. The synthetic ``normals'' are thus partly
+mislabelled from the model's point of view, which is the label-consistency problem of Workshop~5
+again. Used to
+balance the classes, they leave the test AUC unchanged (\ablBalgan{} against \ablFull{} for the
+paired run). Only calibration improves (ECE \ablBalganECE{} against \ablFullECE), because the
+balanced training set no longer needs a class weight.
+
+\figc{\textwidth}{fig-w6-gan}{W5 transfer: real normal training radiographs (top) and samples of the
+X-ray WGAN-GP after \ganEpochs{} epochs (middle) and after one epoch (bottom), all after the same
+preprocessing.}{fig:gan}
+
+
+
+%% ======================================================================
+\section{Medical Evaluation}
+\label{sec:eval}
+\begin{table*}[!t]
+\caption{Clinical Metrics of the Selected Model on the Test Set at Four Operating Points Chosen on Validation (95\% Bootstrap Confidence Intervals, 2,000 Resamples). FN/FP: Missed Pneumonias / False Alarms out of 390 Pneumonia and 234 Normal Radiographs}
+\label{tab:operating}
+\centering
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccccc}
+\hline
+\textbf{Operating point} & \textbf{Thr.} & \textbf{Sensitivity} & \textbf{Specificity} & \textbf{PPV} & \textbf{NPV} & \textbf{F1} & \textbf{Acc.} & \textbf{FN} & \textbf{FP} \\ \hline
+\input{../runs/workshop6/generated/tab_operating.tex}
+\end{tabular}}
+\end{table*}
+
+\begin{table}[!t]
+\caption{Simulated Local Re-Validation: Operating Points Chosen on One Half of the Test Set and Evaluated on the Other (Mean [95\% Range] over \locReps{} Random Stratified Splits, Both Directions)}
+\label{tab:local}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\hline
+\textbf{Operating point} & \textbf{Thr.} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} \\ \hline
+\input{../runs/workshop6/generated/tab_local.tex}
+\end{tabular}
+\end{table}
+
+\figc{\textwidth}{fig-w6-roc}{(a) ROC and (b) precision-recall curves on the test set for the
+selected model and three transferred comparators. Red markers: the four operating points of the
+selected model chosen on validation. Dashed line in (b): test prevalence.}{fig:roc}
+
+\figc{\textwidth}{fig-w6-threshold}{Threshold analysis. (a) Sensitivity, specificity, PPV and NPV
+of the selected model on the test set as a function of the decision threshold; vertical lines:
+thresholds chosen on validation. (b) PPV (solid) and NPV (dashed) recomputed with Bayes' rule for
+other prevalences of pneumonia, for three operating points; vertical lines: test and training
+prevalence.}{fig:threshold}
+
+\begin{table}[!t]
+\caption{Prevalence-Adjusted Predictive Values (Bayes' Rule with the Test Sensitivity and Specificity of Each Operating Point)}
+\label{tab:prevalence}
+\centering
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccc}
+\hline
+& \multicolumn{2}{c}{\textbf{Youden}} & \multicolumn{2}{c}{\textbf{Screening}} & \multicolumn{2}{c}{\textbf{Confirmatory}} \\
+\textbf{Prev.\ (\%)} & \textbf{PPV} & \textbf{NPV} & \textbf{PPV} & \textbf{NPV} & \textbf{PPV} & \textbf{NPV} \\ \hline
+\input{../runs/workshop6/generated/tab_prevalence.tex}
+\end{tabular}
+\end{table}
+
+\figc{\textwidth}{fig-w6-calibration}{(a) Reliability diagram of the selected model on the test
+set, before and after temperature scaling fitted on validation. (b) Decision curve: net benefit of
+treating according to the model, of treating every child and of treating none, as a function of
+the threshold probability $p_t$ at which a clinician would treat.}{fig:calibration}
+
+\begin{table*}[!t]
+\caption{Master Comparison on the PneumoniaMNIST Test Set: Published Baselines and Our Domain-Transferred Models (Accuracy, Sensitivity, Specificity, PPV and NPV at $t=0.5$, the MedMNIST Convention; Three-Seed Designs: Mean). Bold: Selected Design. Radiologist Performance Has Not Been Reported for This Test Set (Section~\ref{sec:published})}
+\label{tab:master}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccccc}
+\hline
+\textbf{Method} & \textbf{Source} & \textbf{AUC} & \textbf{Acc.} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} \\ \hline
+\input{../runs/workshop6/generated/tab_master.tex}
+\end{tabular}
+\end{table*}
+
+\begin{table}[!t]
+\caption{Hidden-Stratification Audit of the Selected Model (Test Set, Youden Threshold). Exposure and Contrast Terciles Use Cut Points from the Training Images; Clusters: $k$-Means ($k=4$) in the Model's 128-D Feature Space Fitted on Training Images}
+\label{tab:subgroups}
+\centering
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lccccccc}
+\hline
+\textbf{Stratum} & \textbf{$n$} & \textbf{Prev.\%} & \textbf{AUC} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} \\ \hline
+\input{../runs/workshop6/generated/tab_subgroups.tex}
+\end{tabular}
+\end{table}
+
+\figc{\textwidth}{fig-w6-subgroups}{Hidden-stratification audit: AUC, sensitivity and
+specificity of the selected model inside (a) exposure terciles, (b) contrast terciles and (c)
+clusters of its own feature space (``pn.'': share of pneumonia in the stratum).}{fig:subgroups}
+
+\subsection{Selected Model and Discrimination}
+The selected model is the CNN trained from scratch with the Workshop~2 recipe (run
+\texttt{\selRun}, validation AUC \selValAUC). On the test set it reaches ROC-AUC \selAUC{} (95\%
+bootstrap CI \selAUClo--\selAUChi) and PR-AUC \selPR{} (\selPRlo--\selPRhi;
+Fig.~\ref{fig:roc}). Table~\ref{tab:operating} gives its clinical metrics at the four operating
+points of the protocol, each with its bootstrap confidence interval.
+
+\textbf{Default threshold.} At $t=0.5$, the convention of the published benchmarks, the model
+detects \DefSens{} of the pneumonias (\DefFN{} missed out of 390) with specificity \DefSpec{}
+(\DefFP{} false alarms out of 234 normals). PPV is \DefPPV{}, NPV \DefNPV{} and accuracy \DefAcc.
+
+\textbf{Thresholds chosen on validation do not all transfer to the test set.} The validation
+images are almost perfectly separated (AUC \selValAUC), so the validation thresholds are extremely
+low: \YouThr{} (Youden), \ScrThr{} (screening) and \ConfThr{} (confirmatory). On the test set the
+screening point still behaves as intended (sensitivity \ScrSens, specificity \ScrSpec; \ScrFN{}
+missed cases). The Youden point trades \YouFP{} false alarms for \YouFN{} misses. The confirmatory
+point, designed to reach specificity $\geq0.90$, reaches only \ConfSpec{} on test. This is the same
+validation-to-test shift seen for every model in Table~\ref{tab:transfer}. The validation images
+come from the same pool as the training images, while the test images were collected separately,
+and the model is more confident on the former. Operating points therefore have to be re-validated
+on data from the deployment site. Table~\ref{tab:local} simulates this. When the thresholds are
+chosen on one half of the test set and applied to the other half, every operating point meets its
+target: screening reaches sensitivity \locScrSens{} with specificity \locScrSpec, and the
+confirmatory point reaches specificity \locConfSpec{} with sensitivity \locConfSens. The local
+thresholds (\locConfThr--\locScrThr) are an order of magnitude higher than the validation ones.
+
+\textbf{Threshold sweep and prevalence.} Fig.~\ref{fig:threshold}a shows how the four metrics
+trade off across the full range of thresholds on test, and Fig.~\ref{fig:threshold}b and
+Table~\ref{tab:prevalence} show what the test performance would mean under other prevalences.
+The test prevalence (\prevTest\%) is far higher than in most settings where such a tool would be
+used. In a primary-care population where 5\% of the children radiographed have pneumonia, the
+Youden point would have PPV \YouPPVfive{} and NPV \YouNPVfive. Most positive calls would then be
+false alarms, while a negative call would be very reliable. At 20\% prevalence, PPV rises to
+\YouPPVtwenty. The model is therefore most useful in such settings as a \emph{rule-out} or triage
+aid, not as a confirmatory test.
+
+\textbf{Calibration and clinical utility.} The model's probabilities are reasonably calibrated
+(ECE \selECE, Brier score \selBrier; Fig.~\ref{fig:calibration}a). Temperature scaling fitted on
+validation ($T=\selTemp$) softens the over-confident probabilities and lowers the test ECE to
+\selECEcal{} \cite{guo2017}. Decision-curve analysis \cite{vickers2006} (Fig.~\ref{fig:calibration}b)
+shows a positive net benefit over both default strategies across the clinically relevant range of
+threshold probabilities. At $p_t=0.3$ the net benefit is \nbThirty{} against \nbAllThirty{} for
+treating every child, and at $p_t=0.5$ it is \nbFifty{} against \nbAllFifty. At very low $p_t$,
+treating everyone is almost as good, because pneumonia is the majority class in this test set.
+
+\subsection{Comparison with Published Baselines and Radiologists}
+Table~\ref{tab:master} compares every model with the published results on the same 624 images.
+The from-scratch CNN (mean of three seeds: AUC \aucScratch, accuracy \accScratch) outperforms the
+published ResNet-18 and ResNet-50 at both resolutions (AUC 0.944--0.962, accuracy 0.854--0.884) and
+the two open AutoML systems. Its accuracy is close to that of Google AutoML Vision (0.946), and the
+selected seed exceeds it (\DefAcc), although AutoML Vision keeps a higher AUC (0.991). Our accuracy
+is also above the 92.8\% reported by Kermany \emph{et al.} at full resolution \cite{kermany2018}.
+These comparisons have two caveats. The published numbers are reported without confidence
+intervals, while our own 95\% interval on accuracy spans \DefAcclo--\DefAcchi. More importantly, no radiologist
+reference exists for this test set. Given inter-reader agreement of $\kappa=0.47$--0.69 on
+paediatric infiltrates \cite{neuman2012}, a test-set accuracy of 95\% against two graders' labels
+cannot be read as ``better than a radiologist''. It means that the model reproduces the reference
+graders' labelling very closely on images from the same centre.
+
+\subsection{Hidden Stratification}
+An overall AUC of \selAUC{} can hide systematic failures in subgroups \cite{oakdenrayner2020}.
+PneumoniaMNIST has no demographic metadata, so the audit uses two acquisition properties (exposure
+and contrast terciles) and the structure of the model's own feature space (four $k$-means clusters
+fitted on training images); see Table~\ref{tab:subgroups} and Fig.~\ref{fig:subgroups}.
+Sensitivity stays high in every acquisition stratum, but specificity does not. It falls from
+\exposureLowSpec{} on low-exposure radiographs to \exposureHighSpec{} on high-exposure ones, and is
+\contrastLowSpec{} on low-contrast ones. Over-exposed, washed-out normal films are where false alarms
+concentrate. The feature-space clusters reveal a sharper problem. Cluster~0 holds \clusterAN{} test
+images, \clusterAPrev\% of them pneumonia, and the model calls almost all its \clusterANormals{}
+normal radiographs pneumonia (specificity \clusterASpec). In the training set the same cluster was
+\clusterATrainPrev\% pneumonia, so the model learned that ``images that look like this'' are
+pneumonia. The normal test images that fall there are a hidden stratum of systematic false alarms.
+Conversely, the few pneumonias in the ``normal-looking'' cluster~3 (\clusterDPneu{} of
+\clusterDN{} images) are mostly missed (sensitivity \clusterDSens). Neither problem is visible in the
+overall metrics.
+
+
+%% ======================================================================
+\section{Interpretability Analysis}
+\label{sec:xai}
+\subsection{Methods}
+\textbf{Grad-CAM} \cite{selvaraju2017} weights the activation maps $A^k$ of the last
+convolutional layer (an $8\times8$ map for a $64\times64$ input) by the spatially averaged gradient
+of the predicted-class logit, $\alpha_k=\frac{1}{Z}\sum_{ij}\partial y/\partial A^k_{ij}$, and keeps
+the positive part of $\sum_k\alpha_kA^k$, up-sampled to the image size. For a ``normal'' prediction
+the negative logit is explained, so the map always shows the evidence for the decision that was
+taken. \textbf{Occlusion sensitivity} \cite{zeiler2014} slides a $12\times12$ patch at the training
+mean (stride 4) and records the drop of the predicted-class probability. It is model-agnostic and
+serves as an independent check of Grad-CAM. Every explanation figure shows, for each case, the
+input, the model output (probability and decision) and both maps, as the workshop requires.
+
+\textbf{Do the explanations deserve trust?} Saliency maps can look convincing while being
+unrelated to the model \cite{adebayo2018}, and in chest radiography they often fail to localise
+abnormalities \cite{arun2021}. Three checks are therefore applied before the maps are interpreted.
+(i) \emph{Faithfulness}, with a deletion curve \cite{petsiuk2018}. Pixels are replaced by a
+blurred copy in order of decreasing saliency, and the predicted-class probability is tracked. A
+faithful map makes it fall faster than a random order, giving a smaller area under the curve.
+(ii) \emph{Sanity}, with model randomisation \cite{adebayo2018}. The last convolutional block and
+the head are re-initialised, and the rank correlation between the Grad-CAM maps of the trained and
+randomised models is measured. A correlation near 0 means that the map depends on what the model
+learned. (iii) \emph{Anatomical plausibility}. No lung masks are available for PneumoniaMNIST, so
+we measure the share of each map that falls in the outer 12\% border band of the image. This band
+contains labels, markers, collimation edges and the arms, never lung parenchyma. It is a coarse
+proxy that complements the visual review: a map concentrated in the band is certainly
+implausible, while a central map is not necessarily on the lungs.
+
+\textbf{Qualitative review.} Fifteen test cases are selected deterministically: five true
+positives and four true negatives spread over the range of confidence, and the three most
+confident false positives and three most confident false negatives. The authors reviewed each one
+against the expected appearance of pneumonia (focal or diffuse opacity within the lung fields) and
+of a normal radiograph. \textbf{No radiologist was available for an expert review.} The
+qualitative notes are therefore those of non-experts, they are labelled as such, and they are no
+substitute for the expert evaluation the workshop recommends.
+
+\figc{\textwidth}{fig-w6-gradcam}{The 15 reviewed test cases of the selected model. For each case:
+the preprocessed input radiograph, the Grad-CAM map of the predicted class and the occlusion map
+(red: most important). Title: case number, outcome at the Youden threshold (TP/TN/FP/FN), true
+label and predicted probability of pneumonia. True positives and true negatives span the range of
+confidence; false positives and false negatives are the most confident errors.}{fig:gradcam}
+
+\figc{\textwidth}{fig-w6-xai-checks}{Checks of the explanations. (a) Deletion curves on 200 test
+images: probability of the predicted class as pixels are replaced by a blurred copy in Grad-CAM
+order or in random order (a faster drop means a more faithful map). (b) Spearman correlation
+between the Grad-CAM maps of the trained model and of a copy whose last block and head were
+re-initialised (near 0: the map depends on the learned weights). (c) Share of the Grad-CAM mass
+in the outer 12\% border band of the image, by outcome; dashed line: share of the image area that
+the band covers.}{fig:xaichecks}
+
+\begin{table*}[!t]
+\caption{Qualitative Review of the 15 Cases of Fig.~\ref{fig:gradcam}. Border: Share of the Grad-CAM Mass in the Border Band (Area 0.42); $\rho$: Pixel Correlation between Grad-CAM and Occlusion. Notes Are the Authors' Non-Expert Reading; No Radiologist Reviewed the Maps}
+\label{tab:cases}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{clccccp{0.5\textwidth}}
+\hline
+\textbf{\#} & \textbf{Outcome} & \textbf{Truth} & \textbf{$p$} & \textbf{Border} & \textbf{$\rho$} & \textbf{Qualitative note (non-expert)} \\ \hline
+\input{../runs/workshop6/generated/tab_cases.tex}
+\end{tabular}
+\end{table*}
+
+\subsection{Are the Explanations Reliable?}
+At the population level the Grad-CAM maps pass both trust checks (Fig.~\ref{fig:xaichecks}).
+\emph{Faithfulness}: deleting pixels in Grad-CAM order lowers the predicted-class probability much
+faster than deleting them at random (area under the deletion curve \delGradcam{} against
+\delRandom), and Grad-CAM wins on \delBetter\% of the 200 images. Occlusion maps are even more
+faithful on the 15 reviewed cases (\delOcc{} against \delOccRandom). \emph{Sanity}: after the last
+block and the head are re-initialised, the maps change almost completely (mean Spearman
+$\rho=\randRho$), so they reflect what the model learned and are not just an edge detector.
+\emph{Anatomical plausibility}: on average only \borderAll{} of the Grad-CAM mass falls in the
+border band, which covers \borderArea{} of the image, so attention is concentrated inside the
+thorax. Errors, however, attend to the border more than correct predictions do (\borderFP{} for
+false positives and \borderFN{} for false negatives, against \borderTP{} for true positives).
+Grad-CAM and occlusion agree only moderately (mean pixel correlation \camOcc). Grad-CAM tends to
+spread over the lung fields, while occlusion often points to the mediastinum.
+
+\subsection{Qualitative Review of 15 Cases}
+Fig.~\ref{fig:gradcam} and Table~\ref{tab:cases} give the 15 cases with our non-expert notes.
+Four patterns stand out.
+(i) In the confident true positives the maps cover the lower zones and the cardiac borders, and in
+the clearest case (\#5) they coincide with a dense bilateral opacity that is visible even at
+$64\times64$. This is where consolidation is expected, so the evidence is plausible.
+(ii) For true negatives the evidence for ``normal'' is spread diffusely over both lung fields
+(\#6--\#8), as if the model checks that the lungs are uniformly dark rather than looking for one
+structure.
+(iii) The most confident false positive (\#10) is a small radiograph inside a large black frame, and
+its Grad-CAM map lies on the empty frame. The decision is driven by the acquisition format, not by
+the anatomy, which is the shortcut behaviour reported by Zech \emph{et al.} and DeGrave \emph{et
+al.} \cite{zech2018,degrave2021}. Two other false positives (\#11, \#12) attend to a prominent
+cardiac and mediastinal silhouette.
+(iv) The confident false negatives (\#13--\#15) show the same diffuse upper-zone pattern as true
+negatives. At this resolution we cannot see the opacity that the reference graders labelled, which
+suggests that the findings are subtle, the label is uncertain, or the information was lost when the
+image was down-sampled.
+We stress again that no radiologist validated these readings. A clinical evaluation of the maps,
+for example measuring their overlap with expert-drawn opacity boundaries \cite{arun2021}, is the
+missing step.
+
+\subsection{Failure Modes}
+Table~\ref{tab:failures} and Fig.~\ref{fig:failures} document five concrete failure modes found on
+the test set, each with a real example. (A) A \emph{confident miss}: pneumonia called normal with
+probability \failAProb. It is the most harmful error, because a child with pneumonia could be sent
+home. (B) A \emph{confident false alarm}: the framed radiograph of case~\#10, called pneumonia with
+probability \failBProb{} and with \failBBorder{} of its map on the frame. (C) \emph{Non-anatomical
+attention}: an error whose Grad-CAM mass lies mostly outside the thorax (border share
+\failCBorder), which a reader can recognise in the overlay. (D) \emph{Acquisition quality}: a
+low-contrast, over-exposed normal film called pneumonia with probability \failDProb, the stratum
+in which specificity collapses (Section~\ref{sec:eval}). (E) A \emph{borderline decision}: a normal
+radiograph whose probability (\failEProb) lies just above the very low validation threshold, a
+coin-flip that should be reported as uncertain rather than as a hard label.
+
+\figc{\textwidth}{fig-w6-failures}{One concrete test case for each of the five failure modes of
+Table~\ref{tab:failures}: input radiograph (top) and Grad-CAM map of the predicted class
+(bottom), with the true label, the predicted probability of pneumonia and the share of the map in
+the border band.}{fig:failures}
+
+\begin{table*}[!t]
+\caption{Five Failure Modes Found in the Test Set: Concrete Example (Fig.~\ref{fig:failures}), Potential Harm and How a Clinician Would Catch the Error}
+\label{tab:failures}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{clcccp{0.23\textwidth}p{0.24\textwidth}}
+\hline
+& \textbf{Mode} & \textbf{Truth} & \textbf{$p$} & \textbf{Border} & \textbf{Would it harm the patient?} & \textbf{How would a clinician catch it?} \\ \hline
+\input{../runs/workshop6/generated/tab_failures.tex}
+\end{tabular}
+\end{table*}
+
+
+%% ======================================================================
+\section{Ablation Studies}
+\label{sec:ablation}
+\begin{table*}[!t]
+\caption{Ablations of the Main Design (Seed 42; Test Set). $\Delta$AUC: Difference with the Full Model; Sens./Spec.: Youden Threshold Chosen on Validation; Acc.: Accuracy at $t=0.5$. Seed-to-Seed Standard Deviation of the Full Design: \aucstdAE{} AUC}
+\label{tab:ablation}
+\centering
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccccc}
+\hline
+\textbf{Configuration} & \textbf{Test AUC} & \textbf{$\Delta$AUC} & \textbf{Sens.} & \textbf{Spec.} & \textbf{Acc.} & \textbf{ECE} \\ \hline
+\input{../runs/workshop6/generated/tab_ablation.tex}
+\end{tabular}
+\end{table*}
+
+The workshop asks for at least three ablations. Table~\ref{tab:ablation} gives nine paired
+comparisons, all with seed~42. The full model is the transferred design: autoencoder
+initialisation, medical preprocessing, medical augmentation and class-weighted loss. Each row
+changes one component. Differences must be read against the seed-to-seed standard deviation of the
+same design, \aucstdAE{} AUC. Only changes larger than about 0.01 are meaningful.
+
+\textbf{(1) Domain-transferred versus trained from scratch.} Replacing the autoencoder
+initialisation with a random one changes the test AUC by $\ablScratchDelta$, which is within the
+seed noise. The three-seed comparison of Section~\ref{sec:transfer} reaches the same conclusion,
+in favour of the from-scratch design. Freezing the transferred encoder (1b) is clearly harmful
+($\ablAEFrozenDelta$): pre-trained features help only as an initialisation.
+
+\textbf{(2) With versus without medical preprocessing.} Removing the percentile stretch and CLAHE changes the test AUC by only $\ablNoprepDelta$. The model
+without preprocessing even has a better specificity at its validation threshold (\ablNoprepSpec{}
+against \ablFullSpec) and better calibration (ECE \ablNoprepECE{} against \ablFullECE). The
+MedMNIST images are already down-sampled and normalised, and at $64\times64$ the local contrast
+enhancement of CLAHE amplifies noise as much as it reveals opacities. The modality-specific
+preprocessing is thus a sound default for full-resolution radiographs, but it brings no measurable
+benefit here.
+
+\textbf{(3) With versus without class balancing.} Removing the class weight leaves the AUC
+unchanged ($\ablBalnoneDelta$). AUC does not depend on the threshold, and the class weight mainly
+moves the probabilities. Balancing with synthetic normals instead of a weight (3b) is also neutral
+($\ablBalganDelta$) but improves calibration (ECE \ablBalganECE{} against \ablFullECE).
+
+\textbf{(4) Medical versus generic augmentation.} Generic augmentation with flips and
+$\pm30^\circ$ rotations does not hurt the test AUC ($\ablAuggenericDelta$), and its validation AUC
+is slightly lower. The anatomy-preserving policy is therefore justified by clinical validity, since
+it never shows the model a heart on the right, rather than by a measurable gain on this test set.
+
+\textbf{(5) Resolution.} Both resolution runs train from scratch and are compared with the 64~px from-scratch run of the
+same seed. At 28~px the AUC is unchanged ($\ablRtwentyeightDelta$), but calibration degrades (ECE
+\ablRtwentyeightECE). At 128~px the AUC improves by $\ablRonetwentyeightDelta$ (\ablRonetwentyeight),
+the largest positive effect of all the ablations. Specificity at the validation threshold also
+improves (\ablRonetwentyeightSpec) and calibration is good (ECE \ablRonetwentyeightECE). The gain is
+consistent with the visual review, where several missed pneumonias showed no opacity visible to us at
+64~px. It comes from a single seed, however, and training took about six times longer on our CPU.
+Higher resolution is the most promising direction for future work.
+
+\textbf{Summary.} On this dataset no single component of the pipeline dominates. The model is
+robust to the initialisation, the balancing strategy and the augmentation policy, and the
+largest effects come from freezing the transferred encoder ($\ablAEFrozenDelta$ AUC) and, in the positive direction, from
+the higher resolution ($\ablRonetwentyeightDelta$). Every other change stays within $\pm0.006$ AUC,
+which is below the seed-to-seed spread. The components matter instead for \emph{calibration and
+operating points}. The class weight and the autoencoder initialisation make the probabilities worse
+calibrated (ECE \ablFullECE{} for the full model, against \ablBalnoneECE{} without the class weight
+and \ablScratchECE{} without the initialisation), and the specificity at the validation threshold
+ranges from \ablAuggenericSpec{} to \ablBalganSpec{} across configurations with almost identical
+AUC. For a clinical tool, these properties, not the AUC, decide how many children receive
+unnecessary treatment.
+
+
+%% ======================================================================
+\section{Clinical Deployment Assessment}
+\subsection{Clinical Problem and Stakeholders}
+The system answers one question: \emph{does this paediatric frontal chest radiograph show signs
+of pneumonia?} The primary users would be radiologists, who would use it to triage their worklist
+and as a second reader, and emergency and primary-care physicians, who often read films
+themselves at night or in hospitals without a radiologist. Paediatricians, the parents and the
+children are the people affected by its errors. Hospital IT and PACS administrators, clinical
+engineering and the regulator are the stakeholders of its operation. The natural point of insertion
+is after acquisition and before the report: the model scores the image as it arrives in the PACS,
+the worklist is re-ordered, and the probability, operating-point label and Grad-CAM overlay are
+shown next to the image in the viewer. It must \emph{not} be the sole basis for a decision. The
+WHO definition of childhood pneumonia is clinical \cite{who2022}, and a radiograph-only model
+sees none of the history, the respiratory rate or the oxygen saturation.
+
+\subsection{Performance Significance}
+Is the performance clinically meaningful? On the retrospective test set the model is accurate. At
+the screening point it misses \ScrFN{} of 390 pneumonias (sensitivity \ScrSens, 95\% CI
+\ScrSenslo--\ScrSenshi) with specificity \ScrSpec, and its AUC (\selAUC) exceeds every published
+ResNet on the same images. Regulators do not prescribe a universal accuracy threshold. Each device
+pre-specifies its performance goals, typically lower confidence bounds on sensitivity and
+specificity, for its intended use, and must meet them on an independent test set from the intended
+population. Three findings of this report show that our evidence does not reach that bar. First,
+operating points chosen on validation did not hold on the test set (the confirmatory point
+reached specificity \ConfSpec{} instead of 0.90), so performance depends on local calibration.
+Second, the hidden-stratification audit found a stratum of \clusterANormals{} normal radiographs with
+specificity \clusterASpec{}, and specificity \exposureHighSpec{} on over-exposed films.
+Third, there is no radiologist comparison and no external site. The fair conclusion is that the
+model is a promising \emph{triage and rule-out} aid. Its NPV stays above 0.97 at the screening
+point for any prevalence up to the test value. It is not ready to replace or confirm a
+radiologist's read.
+
+\subsection{Failure Mode Analysis}
+The five failure modes of Section~\ref{sec:xai} (Table~\ref{tab:failures}) map onto clinical risk
+as follows. \emph{Confident misses} (mode~A) are the most dangerous. A child with pneumonia,
+labelled normal with high confidence, may be sent home without antibiotics. Clinically they would
+be caught by the examination (fever, tachypnoea, crackles, low oxygen saturation), which is why the
+model must never override clinical judgement and why the screening point keeps such misses rare
+(\ScrFN{} of 390). \emph{Confident false alarms} (mode~B) lead to unnecessary antibiotics, which
+carry their own risks and promote resistance. A radiologist would overrule them, and an overlay
+pointing outside the lungs is an explicit warning. \emph{Non-anatomical attention} (mode~C) is the
+signature of shortcut learning. It is the failure most likely to multiply at a new hospital with
+different markers or collimation \cite{zech2018}. \emph{Acquisition-quality} errors (mode~D) call
+for an input-quality gate and a repeat film rather than a model decision. \emph{Borderline
+decisions} (mode~E) should be displayed as ``uncertain'' instead of as a hard label. All five modes
+have concrete examples in the test set, and the strata audit shows where they concentrate:
+over-exposed or low-contrast normal films and the feature-space cluster of normals that resemble the
+training pneumonias.
+
+\subsection{Regulatory Pathway}
+Under the IMDRF framework \cite{imdrf2014}, a triage or second-reader tool \emph{drives
+clinical management} of a \emph{serious} condition, which is a category~II SaMD. An autonomous
+diagnostic claim (``treat or diagnose'') would be category~III, and both rise one category if
+severe paediatric pneumonia is considered a \emph{critical} condition. In the United States, a triage or
+second-reader tool has predicates among the cleared computer-aided triage and detection devices,
+so the likely pathway is a 510(k) for a computer-aided detection or triage device (or De~Novo if
+no suitable predicate exists). An autonomous diagnostic claim would require far stronger
+evidence and probably PMA-level scrutiny. The key obstacles are four. First, \emph{evidence}:
+our model has only a single-site retrospective test set, whereas the reviews of cleared devices
+criticise exactly this \cite{wu2021}. A multi-site, prospective or at least temporally separated
+validation, with the sites and scanners of the intended use, is needed. Second, \emph{reference
+standard}: labels from two graders \cite{kermany2018} are insufficient for a regulatory study,
+which needs an adjudicated multi-reader reference. Third, \emph{change control}: the model
+would be retrained as data accumulate, which today requires a predetermined change control plan
+\cite{fda2024} that specifies the allowed modifications, the retraining protocol and the
+performance limits in advance. Fourth, \emph{quality system}: documented development under
+IEC~62304 (software life cycle), ISO~14971 (risk management) and ISO~13485 (quality management),
+with cybersecurity documentation. In the European Union the same tool would be class~IIa or
+higher under Rule~11 of the MDR \cite{mdr2017} and a high-risk AI system under the AI Act
+\cite{aiact2024}, with obligations of data governance, logging, transparency and human
+oversight. In Colombia it would require INVIMA sanitary registration as a medical device under
+Decreto 4725 de 2005 \cite{decreto4725}, which has no SaMD-specific guidance, so a manufacturer
+would in practice align its dossier with the IMDRF, FDA or MDR requirements.
+
+\subsection{Privacy and Compliance}
+Radiographs are protected health information. In a US deployment the hospital is a covered
+entity under HIPAA \cite{hipaa}, and the vendor would be a business associate bound by a business
+associate agreement. Images for development must be de-identified, either by the Safe Harbor
+method (removal of the 18 identifiers, including dates and device identifiers) or by expert
+determination. For radiographs this means scrubbing DICOM headers \emph{and} burned-in text, since
+names, dates and hospital labels are often printed on the film. In Colombia, Ley 1581 de 2012
+\cite{ley1581} treats health data as sensitive. Its processing requires prior, express and
+informed consent unless an exception applies, and international transfers are restricted to
+countries with adequate protection. In Europe the GDPR \cite{gdpr2016} adds purpose limitation
+and data-protection impact assessments. Our own handling was simple because PneumoniaMNIST is
+public and already de-identified. The files are downloaded and verified by checksum, they are
+never committed to the repository, and no attempt is made to re-identify any patient. A real
+system would also need access control and audit logs for every inference, encryption in transit
+and at rest, retention limits, and a governance process for the secondary use of images for
+retraining. Federated learning or on-premise training would let hospitals contribute without
+exporting images.
+
+\subsection{Fairness and Bias}
+The workshop asks whether the model performs equally across age, sex, race, hospital, scanner and
+disease severity. \textbf{For this dataset the question cannot be answered.} PneumoniaMNIST
+contains no age, sex, ethnicity, hospital or scanner metadata. All images come from one centre in
+Guangzhou and from children aged one to five, so the model has been validated for exactly one
+population, and any claim beyond it would be unsupported. This matters because chest-radiograph
+models have been shown to under-diagnose under-served groups \cite{seyyedkalantari2021}, because
+proxies hidden in health data can encode historical disparities
+\cite{gianfrancesco2018,obermeyer2019}, and because pneumonia models have learned to recognise the
+hospital instead of the disease \cite{zech2018}.
+
+What we \emph{can} audit is hidden stratification by image acquisition \cite{oakdenrayner2020}
+(Table~\ref{tab:subgroups}, Fig.~\ref{fig:subgroups}). The model's sensitivity is uniformly high,
+but its specificity varies from \exposureLowSpec{} to \exposureHighSpec{} across exposure terciles,
+and one feature-space cluster contains normal radiographs that are almost all misclassified
+(specificity \clusterASpec). If such acquisition differences correlate with a population, for
+example a hospital with older equipment that serves poorer patients, the false-alarm burden would
+fall disproportionately on that population. This audit can only reveal disparities in acquisition,
+not in demographics.
+
+To address these gaps before any deployment, the evaluation set would need patient metadata (age
+band, sex, site, scanner and, where lawful, ethnicity) and a pre-specified subgroup analysis with
+confidence intervals. Thresholds would be set per site, monitoring would be stratified by subgroup,
+and retraining would rebalance or reweight under-represented groups. Disparities would be reported
+openly rather than averaged away.
+
+\subsection{Explainability for Clinicians}
+Could a radiologist understand and trust this model? Partly. Every prediction can be shown with its probability (whose calibration is limited, see
+Section~\ref{sec:eval}), the operating point in use and a Grad-CAM overlay. The overlay
+passed the two checks that matter for trust: it is faithful (deletion AUC \delGradcam{} against
+\delRandom{} for a random order) and it depends on the learned weights (randomisation
+$\rho=\randRho$). But a Grad-CAM map at $8\times8$ resolution is not a localisation of the
+opacity, and studies on chest radiographs show that saliency maps localise abnormalities poorly
+\cite{arun2021}. The maps are therefore \emph{actionable} in one specific way: as a sanity overlay
+that lets a reader reject a prediction driven by something outside the lungs (failure mode~C). They
+are not evidence that the model has seen the pneumonia. For a high-stakes decision, Caruana
+\emph{et al.} \cite{caruana2015} and Rudin \cite{rudin2019} argue that clinicians are better served
+by models whose reasoning they can inspect directly. A realistic interface would show the
+probability with its uncertainty band, a short list of the five most similar training images with
+their labels, and the overlay, and it would describe the model's documented failure modes in its
+instructions for use. A user study with radiologists, which we could not run, is the missing step.
+
+\subsection{Deployment Challenges}
+Technically, the model would run as a DICOM node or a PACS plug-in. It would receive images
+through DICOM or HL7~FHIR, preprocess them exactly as in training (same resizing, contrast
+normalisation and training statistics) and return a structured result with the probability, the
+operating-point decision and the overlay. An input-quality gate must reject lateral views,
+adult or non-chest images and unreadable exposures before inference, because the model has never
+seen them. The thresholds must be re-validated locally, since the test set already shows that
+prevalence and acquisition change PPV and NPV (Fig.~\ref{fig:threshold}). Organisationally, a
+silent-mode pilot, in which the model runs without showing its output, would measure local
+performance before go-live. Users would need training on what the probability means, on the
+operating point in use and on the documented failure modes, and the workflow must define who is
+responsible when the model and the reader disagree. After go-live, \emph{monitoring} is
+essential. It would track the input distribution (intensity statistics, the
+reconstruction error of the Workshop~4 autoencoder as a label-free drift signal, as used for the
+Workshop~3 controllers), the output distribution (share of positives, mean probability) and,
+through a sample of confirmed outcomes, sensitivity, specificity and calibration. Alert limits
+would trigger a review, and retraining would follow the predetermined change control plan
+\cite{fda2024} with a locked test set and a subgroup report for each new version. Finally, models
+degrade silently under dataset shift \cite{finlayson2021}. A fixed review cadence and a simple
+way for clinicians to report suspected errors are as important as the model itself.
+
+
+%% ======================================================================
+\section{Conclusions and Future Work}
+This final workshop transferred the techniques built for CartPole failure prediction to paediatric
+pneumonia detection on PneumoniaMNIST and evaluated the result as a clinical tool. Five
+conclusions follow.
+
+\emph{What transferred was the method, not the weights.} The Workshop~2 training recipe, the
+leakage-free protocol, the validation thresholds and the class weighting of Workshop~1 produced a
+small CNN, trained from scratch, that reaches test AUC \selAUC{} (CI \selAUClo--\selAUChi) and
+accuracy \DefAcc{}. This is above every published ResNet baseline on the same images and close to
+the best published AutoML system. Among the weight transfers, only the Workshop~2 LSTM showed
+measurable transferable computation (frozen: \aucRowFrozen{} against \aucRowRandom{} for random
+weights), and none beat training from scratch. Autoencoder pre-training (W4) was neutral,
+normal-only anomaly detection (W4) failed (AUC \aucAnomaly), and synthetic radiographs (W5) were
+neutral because the classifier considered many of them pneumonia-like.
+
+\emph{Validation performance is not deployment performance.} Every model scored higher on
+validation than on the separately collected test set, and thresholds chosen on validation did not
+all hold on test. Re-validating them locally fixed the operating points. Prevalence changes PPV
+dramatically (\YouPPVfive{} at 5\% prevalence).
+
+\emph{The overall AUC hides clinically meaningful failures.} Specificity drops to
+\exposureHighSpec{} on over-exposed films and to \clusterASpec{} in a cluster of normal images that
+resemble training pneumonias.
+
+\emph{The explanations are faithful and sane, but coarse.} Grad-CAM passed deletion and
+randomisation checks and kept most of its mass inside the thorax. It also exposed a shortcut: a
+framed radiograph called pneumonia on the strength of its black border. Without a radiologist's
+review, the maps can flag implausible decisions but cannot confirm plausible ones.
+
+\emph{The model is not ready for clinical use.} It would be a category~II SaMD (triage), with a
+510(k) or De~Novo path that requires multi-site, prospective evidence, an adjudicated reference
+standard, a predetermined change control plan and a demographic subgroup analysis that this
+dataset cannot support.
+
+\textbf{Future work.} The next steps follow directly from these limitations: an external
+validation set (for example another paediatric centre); a reader study with radiologists, both to
+compare performance and to evaluate the explanations; full-resolution training with
+ImageNet or radiograph-specific pre-training; lung segmentation, to make the anatomical check
+exact; conformal prediction, to replace the hard label with a calibrated ``uncertain'' band; and,
+for the CartPole side of the project, a dynamics-respecting generator that could finally make
+synthetic data useful.
+
+
+\section*{Reproducibility}
+Code in \path{src/w6/}: \path{medical_preprocessing.py} (download and checksum, contrast
+normalisation, augmentation, class weights, acquisition strata), \path{models.py} (PneumoCNN,
+autoencoder, Row-LSTM, X-ray WGAN-GP), \path{transfer.py} (every transfer experiment; \texttt{--plan}
+runs them all in order), \path{medical_metrics.py} (clinical metrics, operating points, calibration,
+decision curve, bootstrap), \path{interpretability.py} (Grad-CAM, occlusion, deletion, randomisation
+and border checks), \path{evaluate_medical.py} (selection and the complete clinical evaluation) and
+\path{make_report_w6.py} (figures, tables and every number of this report). The selected model is
+\path{checkpoints/workshop6/medical_best.pt}, a copy of the run \texttt{\selRun}. All other
+checkpoints, the validation and test predictions of every run (\path{runs/workshop6/preds/}), the
+training logs, the explanations and the synthetic radiographs are in \path{checkpoints/workshop6/}
+and \path{runs/workshop6/}. The Workshop~2 weights are read from
+\path{checkpoints/workshop2/model_best.pt} and the Workshop~5 WGAN-GP code from \path{src/w5/gan.py}.
+The data are downloaded from Zenodo record 10519652 and checked by SHA-256. Seeds 42, 7 and 99;
+PyTorch on CPU; the Colab notebook \path{notebooks/workshop6_colab.ipynb} reproduces the evaluation
+in about ten minutes. The repository is tagged \texttt{v1.0-medical-final}.
+
+
+\begin{thebibliography}{99}
+\bibitem{barto1983} A.~G. Barto, R.~S. Sutton, and C.~W. Anderson, ``Neuronlike adaptive elements that can solve difficult learning control problems,'' \emph{IEEE Trans. Syst., Man, Cybern.}, vol.~SMC-13, no.~5, pp.~834--846, 1983.
+\bibitem{brockman2016} G.~Brockman \emph{et al.}, ``OpenAI Gym,'' arXiv:1606.01540, 2016.
+\bibitem{who2022} World Health Organization, ``Pneumonia in children,'' Fact sheet, 2022. [Online]. Available: https://www.who.int/news-room/fact-sheets/detail/pneumonia
+\bibitem{neuman2012} M.~I. Neuman \emph{et al.}, ``Variability in the interpretation of chest radiographs for the diagnosis of pneumonia in children,'' \emph{J. Hosp. Med.}, vol.~7, no.~4, pp.~294--298, 2012.
+\bibitem{oakdenrayner2020} L.~Oakden-Rayner, J.~Dunnmon, G.~Carneiro, and C.~R\'e, ``Hidden stratification causes clinically meaningful failures in machine learning for medical imaging,'' in \emph{Proc. ACM Conf. Health, Inference, and Learning (CHIL)}, 2020, pp.~151--159.
+\bibitem{yang2023} J.~Yang \emph{et al.}, ``MedMNIST v2 -- A large-scale lightweight benchmark for 2D and 3D biomedical image classification,'' \emph{Sci. Data}, vol.~10, art.~41, 2023.
+\bibitem{kermany2018} D.~S. Kermany \emph{et al.}, ``Identifying medical diagnoses and treatable diseases by image-based deep learning,'' \emph{Cell}, vol.~172, no.~5, pp.~1122--1131.e9, 2018.
+\bibitem{raghu2019} M.~Raghu, C.~Zhang, J.~Kleinberg, and S.~Bengio, ``Transfusion: Understanding transfer learning for medical imaging,'' in \emph{Proc. NeurIPS}, 2019, pp.~3347--3357.
+\bibitem{pizer1987} S.~M. Pizer \emph{et al.}, ``Adaptive histogram equalization and its variations,'' \emph{Comput. Vis. Graph. Image Process.}, vol.~39, no.~3, pp.~355--368, 1987.
+\bibitem{imdrf2014} IMDRF SaMD Working Group, ``Software as a medical device: Possible framework for risk categorization and corresponding considerations,'' IMDRF/SaMD WG/N12FINAL, 2014.
+\bibitem{wu2021} E.~Wu, K.~Wu, R.~Daneshjou, D.~Ouyang, D.~E. Ho, and J.~Zou, ``How medical AI devices are evaluated: Limitations and recommendations from an analysis of FDA approvals,'' \emph{Nat. Med.}, vol.~27, pp.~582--584, 2021.
+\bibitem{fda2019} U.S. Food and Drug Administration, ``Proposed regulatory framework for modifications to artificial intelligence/machine learning (AI/ML)-based software as a medical device (SaMD),'' Discussion paper, Apr. 2019.
+\bibitem{fda2021} U.S. Food and Drug Administration, ``Artificial intelligence/machine learning (AI/ML)-based software as a medical device (SaMD) action plan,'' Jan. 2021.
+\bibitem{fda2024} U.S. Food and Drug Administration, ``Marketing submission recommendations for a predetermined change control plan for artificial intelligence-enabled device software functions,'' Final guidance, Dec. 2024.
+\bibitem{mdr2017} European Parliament and Council, ``Regulation (EU) 2017/745 on medical devices,'' \emph{Off. J. Eur. Union}, L~117, 2017.
+\bibitem{aiact2024} European Parliament and Council, ``Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (Artificial Intelligence Act),'' \emph{Off. J. Eur. Union}, 2024.
+\bibitem{decreto4725} Ministerio de la Protecci\'on Social, Rep\'ublica de Colombia, ``Decreto 4725 de 2005, por el cual se reglamenta el r\'egimen de registros sanitarios, permiso de comercializaci\'on y vigilancia sanitaria de los dispositivos m\'edicos para uso humano,'' 2005.
+\bibitem{hipaa} U.S. Department of Health and Human Services, ``Standards for privacy of individually identifiable health information (HIPAA Privacy Rule),'' 45 CFR Parts 160 and 164.
+\bibitem{gdpr2016} European Parliament and Council, ``Regulation (EU) 2016/679 (General Data Protection Regulation),'' \emph{Off. J. Eur. Union}, L~119, 2016.
+\bibitem{ley1581} Congreso de la Rep\'ublica de Colombia, ``Ley Estatutaria 1581 de 2012, por la cual se dictan disposiciones generales para la protecci\'on de datos personales,'' 2012.
+\bibitem{finlayson2021} S.~G. Finlayson \emph{et al.}, ``The clinician and dataset shift in artificial intelligence,'' \emph{N. Engl. J. Med.}, vol.~385, no.~3, pp.~283--286, 2021.
+\bibitem{selvaraju2017} R.~R. Selvaraju, M.~Cogswell, A.~Das, R.~Vedantam, D.~Parikh, and D.~Batra, ``Grad-CAM: Visual explanations from deep networks via gradient-based localization,'' in \emph{Proc. ICCV}, 2017, pp.~618--626.
+\bibitem{zeiler2014} M.~D. Zeiler and R.~Fergus, ``Visualizing and understanding convolutional networks,'' in \emph{Proc. ECCV}, 2014, pp.~818--833.
+\bibitem{petsiuk2018} V.~Petsiuk, A.~Das, and K.~Saenko, ``RISE: Randomized input sampling for explanation of black-box models,'' in \emph{Proc. BMVC}, 2018.
+\bibitem{adebayo2018} J.~Adebayo, J.~Gilmer, M.~Muelly, I.~Goodfellow, M.~Hardt, and B.~Kim, ``Sanity checks for saliency maps,'' in \emph{Proc. NeurIPS}, 2018, pp.~9505--9515.
+\bibitem{arun2021} N.~Arun \emph{et al.}, ``Assessing the trustworthiness of saliency maps for localizing abnormalities in medical imaging,'' \emph{Radiol. Artif. Intell.}, vol.~3, no.~6, e200267, 2021.
+\bibitem{zech2018} J.~R. Zech, M.~A. Badgeley, M.~Liu, A.~B. Costa, J.~J. Titano, and E.~K. Oermann, ``Variable generalization performance of a deep learning model to detect pneumonia in chest radiographs: A cross-sectional study,'' \emph{PLOS Med.}, vol.~15, no.~11, e1002683, 2018.
+\bibitem{degrave2021} A.~J. DeGrave, J.~D. Janizek, and S.-I. Lee, ``AI for radiographic COVID-19 detection selects shortcuts over signal,'' \emph{Nat. Mach. Intell.}, vol.~3, pp.~610--619, 2021.
+\bibitem{geirhos2020} R.~Geirhos \emph{et al.}, ``Shortcut learning in deep neural networks,'' \emph{Nat. Mach. Intell.}, vol.~2, pp.~665--673, 2020.
+\bibitem{seyyedkalantari2021} L.~Seyyed-Kalantari, H.~Zhang, M.~B.~A. McDermott, I.~Y. Chen, and M.~Ghassemi, ``Underdiagnosis bias of artificial intelligence algorithms applied to chest radiographs in under-served patient populations,'' \emph{Nat. Med.}, vol.~27, pp.~2176--2182, 2021.
+\bibitem{guo2017} C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{Proc. ICML}, 2017, pp.~1321--1330.
+\bibitem{vickers2006} A.~J. Vickers and E.~B. Elkin, ``Decision curve analysis: A novel method for evaluating prediction models,'' \emph{Med. Decis. Making}, vol.~26, no.~6, pp.~565--574, 2006.
+\bibitem{youden1950} W.~J. Youden, ``Index for rating diagnostic tests,'' \emph{Cancer}, vol.~3, no.~1, pp.~32--35, 1950.
+\bibitem{efron1993} B.~Efron and R.~J. Tibshirani, \emph{An Introduction to the Bootstrap}. New York, NY, USA: Chapman \& Hall, 1993.
+\bibitem{platt1999} J.~Platt, ``Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods,'' in \emph{Advances in Large Margin Classifiers}. Cambridge, MA, USA: MIT Press, 1999, pp.~61--74.
+\bibitem{rajpurkar2017} P.~Rajpurkar \emph{et al.}, ``CheXNet: Radiologist-level pneumonia detection on chest X-rays with deep learning,'' arXiv:1711.05225, 2017.
+\bibitem{esteva2019} A.~Esteva \emph{et al.}, ``A guide to deep learning in healthcare,'' \emph{Nat. Med.}, vol.~25, pp.~24--29, 2019.
+\bibitem{gianfrancesco2018} M.~A. Gianfrancesco, S.~Tamang, J.~Yazdany, and G.~Schmajuk, ``Potential biases in machine learning algorithms using electronic health record data,'' \emph{JAMA Intern. Med.}, vol.~178, no.~11, pp.~1544--1547, 2018.
+\bibitem{caruana2015} R.~Caruana, Y.~Lou, J.~Gehrke, P.~Koch, M.~Sturm, and N.~Elhadad, ``Intelligible models for healthcare: Predicting pneumonia risk and hospital 30-day readmission,'' in \emph{Proc. ACM SIGKDD}, 2015, pp.~1721--1730.
+\bibitem{rajkomar2018} A.~Rajkomar \emph{et al.}, ``Scalable and accurate deep learning with electronic health records,'' \emph{npj Digit. Med.}, vol.~1, art.~18, 2018.
+\bibitem{obermeyer2019} Z.~Obermeyer, B.~Powers, C.~Vogeli, and S.~Mullainathan, ``Dissecting racial bias in an algorithm used to manage the health of populations,'' \emph{Science}, vol.~366, no.~6464, pp.~447--453, 2019.
+\bibitem{rudin2019} C.~Rudin, ``Stop explaining black box machine learning models for high stakes decisions and use interpretable models instead,'' \emph{Nat. Mach. Intell.}, vol.~1, pp.~206--215, 2019.
+\bibitem{kelly2019} C.~J. Kelly, A.~Karthikesalingam, M.~Suleyman, G.~Corrado, and D.~King, ``Key challenges for delivering clinical impact with artificial intelligence,'' \emph{BMC Med.}, vol.~17, art.~195, 2019.
+\bibitem{mongan2020} J.~Mongan, L.~Moy, and C.~E. Kahn, ``Checklist for artificial intelligence in medical imaging (CLAIM): A guide for authors and reviewers,'' \emph{Radiol. Artif. Intell.}, vol.~2, no.~2, e200029, 2020.
+\bibitem{he2016} K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. CVPR}, 2016, pp.~770--778.
+\bibitem{hochreiter1997} S.~Hochreiter and J.~Schmidhuber, ``Long short-term memory,'' \emph{Neural Comput.}, vol.~9, no.~8, pp.~1735--1780, 1997.
+\bibitem{loshchilov2019} I.~Loshchilov and F.~Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. ICLR}, 2019.
+\bibitem{mnih2015} V.~Mnih \emph{et al.}, ``Human-level control through deep reinforcement learning,'' \emph{Nature}, vol.~518, pp.~529--533, 2015.
+\bibitem{kingma2014} D.~P. Kingma and M.~Welling, ``Auto-encoding variational Bayes,'' in \emph{Proc. ICLR}, 2014.
+\bibitem{goodfellow2014} I.~J. Goodfellow \emph{et al.}, ``Generative adversarial nets,'' in \emph{Proc. NeurIPS}, 2014, pp.~2672--2680.
+\bibitem{gulrajani2017} I.~Gulrajani, F.~Ahmed, M.~Arjovsky, V.~Dumoulin, and A.~Courville, ``Improved training of Wasserstein GANs,'' in \emph{Proc. NeurIPS}, 2017, pp.~5767--5777.
+\bibitem{heusel2017} M.~Heusel, H.~Ramsauer, T.~Unterthiner, B.~Nessler, and S.~Hochreiter, ``GANs trained by a two time-scale update rule converge to a local Nash equilibrium,'' in \emph{Proc. NeurIPS}, 2017, pp.~6626--6637.
+\bibitem{fridadar2018} M.~Frid-Adar, I.~Diamant, E.~Klang, M.~Amitai, J.~Goldberger, and H.~Greenspan, ``GAN-based synthetic medical image augmentation for increased CNN performance in liver lesion classification,'' \emph{Neurocomputing}, vol.~321, pp.~321--331, 2018.
+\bibitem{collins2024} G.~S. Collins \emph{et al.}, ``TRIPOD+AI statement: Updated guidance for reporting clinical prediction models that use regression or machine learning methods,'' \emph{BMJ}, vol.~385, e078378, 2024.
+\end{thebibliography}
+
+
+\end{document}

@@ -1,0 +1,9 @@
+{
+  "method": "Gradient Boosting",
+  "source": "W1",
+  "strategy": "method reuse",
+  "res": 28,
+  "seed": 42,
+  "val_auc": 0.9934114062648767,
+  "train_time_s": 35.24325704574585
+}

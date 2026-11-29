@@ -1,0 +1,18 @@
+{
+  "method": "RowLSTM",
+  "variant": "random_frozen",
+  "source": "W2 architecture",
+  "strategy": "frozen random (control)",
+  "name": "rowlstm_random_frozen_r64_s42",
+  "seed": 42,
+  "best_epoch": 17,
+  "epochs_run": 25,
+  "val_auc": 0.8472055603161002,
+  "aug": "medical",
+  "balance": "weights",
+  "res": 64,
+  "preprocessing": "medical",
+  "n_train": 4708,
+  "params": 400,
+  "train_time_s": 63.7310471534729
+}

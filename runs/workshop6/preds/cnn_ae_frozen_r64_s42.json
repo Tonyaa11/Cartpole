@@ -1,0 +1,19 @@
+{
+  "method": "PneumoCNN",
+  "init": "ae",
+  "freeze": true,
+  "source": "W4 (AE pre-training) + W2 recipe",
+  "strategy": "frozen encoder",
+  "name": "cnn_ae_frozen_r64_s42",
+  "seed": 42,
+  "best_epoch": 27,
+  "epochs_run": 30,
+  "val_auc": 0.9438065314671998,
+  "aug": "medical",
+  "balance": "weights",
+  "res": 64,
+  "preprocessing": "medical",
+  "n_train": 4708,
+  "params": 129,
+  "train_time_s": 392.42363691329956
+}
