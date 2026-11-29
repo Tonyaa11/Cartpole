@@ -1,0 +1,28 @@
+{
+  "run_name": "wgan_s7",
+  "model": "wgan",
+  "seed": 7,
+  "epochs": 150,
+  "batch_size": 128,
+  "config": {
+    "lr": 0.0001,
+    "betas": [
+      0.0,
+      0.9
+    ],
+    "n_critic": 5
+  },
+  "label_smooth": 0.9,
+  "best": {
+    "val_fd": 0.1559977354419939,
+    "epoch": 150,
+    "physics_residual": 2.999649477101738,
+    "danger_share": 0.05649999901652336,
+    "diversity": 0.9151343703269958
+  },
+  "generator_params": 59750,
+  "critic_params": 35009,
+  "train_windows": 20730,
+  "real_danger_share": 0.051133621484041214,
+  "train_time_s": 740.902824640274
+}
