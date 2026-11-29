@@ -2,15 +2,15 @@
   "summary": {
     "config": "no_shaping",
     "seed": 42,
-    "best_val_return": 483.3,
-    "best_episode": 170,
-    "final_val_smoothed": 109.55999999999999,
+    "best_val_return": 500.0,
+    "best_episode": 270,
+    "final_val_smoothed": 218.2,
     "steps_to_195": 3944,
     "steps_to_475": null,
-    "total_env_steps": 23463,
-    "train_time_s": 42.7,
+    "total_env_steps": 23887,
+    "train_time_s": 38.0,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\no_shaping_s42.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/no_shaping_s42.pt"
   },
   "config": {
     "name": "no_shaping",

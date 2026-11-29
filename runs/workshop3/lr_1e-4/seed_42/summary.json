@@ -2,15 +2,15 @@
   "summary": {
     "config": "lr_1e-4",
     "seed": 42,
-    "best_val_return": 360.2,
+    "best_val_return": 378.4,
     "best_episode": 140,
-    "final_val_smoothed": 100.0,
-    "steps_to_195": 6886,
+    "final_val_smoothed": 62.31999999999999,
+    "steps_to_195": 6915,
     "steps_to_475": null,
-    "total_env_steps": 25835,
-    "train_time_s": 55.1,
+    "total_env_steps": 23265,
+    "train_time_s": 38.8,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\lr_1e-4_s42.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/lr_1e-4_s42.pt"
   },
   "config": {
     "name": "lr_1e-4",

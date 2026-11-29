@@ -3,14 +3,14 @@
     "config": "gamma_0.95",
     "seed": 99,
     "best_val_return": 500.0,
-    "best_episode": 150,
-    "final_val_smoothed": 192.8,
-    "steps_to_195": 4700,
-    "steps_to_475": 7979,
-    "total_env_steps": 22825,
-    "train_time_s": 47.6,
+    "best_episode": 140,
+    "final_val_smoothed": 99.6,
+    "steps_to_195": 4754,
+    "steps_to_475": null,
+    "total_env_steps": 23933,
+    "train_time_s": 41.7,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\gamma_0.95_s99.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/gamma_0.95_s99.pt"
   },
   "config": {
     "name": "gamma_0.95",

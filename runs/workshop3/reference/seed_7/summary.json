@@ -2,15 +2,15 @@
   "summary": {
     "config": "reference",
     "seed": 7,
-    "best_val_return": 371.5,
-    "best_episode": 180,
-    "final_val_smoothed": 103.88,
-    "steps_to_195": 15171,
+    "best_val_return": 500.0,
+    "best_episode": 170,
+    "final_val_smoothed": 122.1,
+    "steps_to_195": 9759,
     "steps_to_475": null,
-    "total_env_steps": 26920,
-    "train_time_s": 57.0,
+    "total_env_steps": 21943,
+    "train_time_s": 39.6,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\reference_s7.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/reference_s7.pt"
   },
   "config": {
     "name": "reference",
