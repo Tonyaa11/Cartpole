@@ -1,0 +1,9 @@
+Full model (AE init., medical prep. and aug., class weights) & 0.984 & -- & 0.987 & 0.833 & 0.929 & 0.071 \\ \hline
+(1) No domain transfer: random initialisation & 0.979 & -0.006 & 0.987 & 0.774 & 0.923 & 0.048 \\ \hline
+(1b) Transferred encoder frozen (feature reuse only) & 0.905 & -0.080 & 0.836 & 0.803 & 0.827 & 0.138 \\ \hline
+(2) No medical preprocessing (no contrast stretch / CLAHE) & 0.983 & -0.002 & 0.985 & 0.868 & 0.952 & 0.030 \\ \hline
+(3) No class balancing (plain BCE) & 0.984 & -0.001 & 0.990 & 0.829 & 0.946 & 0.037 \\ \hline
+(3b) Balancing with W5-style synthetic normals & 0.984 & -0.000 & 0.977 & 0.902 & 0.952 & 0.035 \\ \hline
+(4) Generic augmentation (flips, $\pm30^\circ$) & 0.986 & +0.001 & 0.997 & 0.697 & 0.941 & 0.038 \\ \hline
+(5a) Resolution 28 px (from scratch; $\Delta$ vs.\ 64 px from scratch) & 0.979 & -0.000 & 0.990 & 0.825 & 0.912 & 0.062 \\ \hline
+(5b) Resolution 128 px (from scratch; $\Delta$ vs.\ 64 px from scratch) & 0.988 & +0.009 & 0.995 & 0.880 & 0.954 & 0.030 \\ \hline

@@ -1,0 +1,19 @@
+{
+  "method": "PneumoCNN",
+  "init": "ae",
+  "freeze": false,
+  "source": "W4 (AE pre-training) + W2 recipe",
+  "strategy": "fine-tuned",
+  "name": "cnn_ae_r64_balnone_s42",
+  "seed": 42,
+  "best_epoch": 22,
+  "epochs_run": 30,
+  "val_auc": 0.997581643339998,
+  "aug": "medical",
+  "balance": "none",
+  "res": 64,
+  "preprocessing": "medical",
+  "n_train": 4708,
+  "params": 293841,
+  "train_time_s": 1362.0474305152893
+}

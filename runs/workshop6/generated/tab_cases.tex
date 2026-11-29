@@ -1,0 +1,15 @@
+1 & TP & pneumonia & 0.035 & 0.38 & 0.30 & Called positive only because the validation threshold is very low (0.03). Map on the right upper zone and clavicle, occlusion at the image edge: weak, partly non-anatomical evidence. \\ \hline
+2 & TP & pneumonia & 0.985 & 0.10 & 0.39 & Hazy lower zones; Grad-CAM over both bases and the cardiac border. Plausible location; occlusion points to the mediastinum. \\ \hline
+3 & TP & pneumonia & 0.999 & 0.14 & 0.35 & Grad-CAM forms a band across both lower zones (plausible); occlusion sits on the spine and mediastinum (not plausible). \\ \hline
+4 & TP & pneumonia & 1.000 & 0.22 & 0.31 & Unusual, tightly cropped and rotated film. Map over the right lung field; the framing itself is atypical. \\ \hline
+5 & TP & pneumonia & 1.000 & 0.22 & 0.39 & Dense bilateral lower-zone opacity, visible even at 64 px. The map covers it: the clearest correct case. \\ \hline
+6 & TN & normal & 0.000 & 0.18 & 0.67 & Clear lungs. Evidence for `normal' is spread over both lung fields, not on a single structure. \\ \hline
+7 & TN & normal & 0.000 & 0.23 & 0.63 & Clear lungs; diffuse bilateral map, occlusion on the right paracardiac region. Consistent with case 6. \\ \hline
+8 & TN & normal & 0.001 & 0.29 & 0.53 & Map on the right upper and mid zone. Plausible region, but no specific normal structure is highlighted. \\ \hline
+9 & TN & normal & 0.028 & 0.30 & 0.52 & Probability (0.03) just above the threshold. Map on the right mid zone; an uncertain case near the threshold. \\ \hline
+10 & FP & normal & 0.999 & 0.48 & 0.21 & Small radiograph inside a large black frame. Grad-CAM falls on the empty border: decided by acquisition format, not anatomy. \\ \hline
+11 & FP & normal & 0.998 & 0.15 & 0.59 & Bright film with a prominent cardiac and mediastinal silhouette. The map is on that silhouette; we see no opacity. \\ \hline
+12 & FP & normal & 0.997 & 0.12 & 0.33 & Map on the left base and heart border. We cannot see an opacity; possibly the normal cardiac shadow. \\ \hline
+13 & FN & pneumonia & 0.003 & 0.29 & 0.27 & Missed. Map on both upper zones, occlusion at the bottom edge. Any opacity is not visible to us at 64 px. \\ \hline
+14 & FN & pneumonia & 0.005 & 0.28 & 0.25 & Missed. Map spread over both mid and upper zones; the findings may be too subtle at this resolution. \\ \hline
+15 & FN & pneumonia & 0.014 & 0.29 & 0.20 & Missed. Map on the upper zones and right base. The model's `normal' evidence resembles that of cases 6--8. \\ \hline
