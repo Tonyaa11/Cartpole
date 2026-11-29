@@ -2,7 +2,7 @@
   {
     "model": "Logistic Regression",
     "setting": "test @ 0.5",
-    "fit_time_s": 0.034720659255981445,
+    "fit_time_s": 0.07519268989562988,
     "threshold": 0.5,
     "accuracy": 0.9054409005628518,
     "precision": 0.36139896373056996,
@@ -18,7 +18,7 @@
   {
     "model": "Logistic Regression",
     "setting": "test @ val-threshold",
-    "fit_time_s": 0.034720659255981445,
+    "fit_time_s": 0.07519268989562988,
     "threshold": 0.9324333885964188,
     "accuracy": 0.9649155722326455,
     "precision": 0.6688524590163935,
@@ -34,7 +34,7 @@
   {
     "model": "Random Forest",
     "setting": "test @ 0.5",
-    "fit_time_s": 3.200068235397339,
+    "fit_time_s": 5.386010408401489,
     "threshold": 0.5,
     "accuracy": 0.9816135084427767,
     "precision": 0.8503649635036497,
@@ -50,7 +50,7 @@
   {
     "model": "Random Forest",
     "setting": "test @ val-threshold",
-    "fit_time_s": 3.200068235397339,
+    "fit_time_s": 5.386010408401489,
     "threshold": 0.44333333333333336,
     "accuracy": 0.9821763602251408,
     "precision": 0.8327645051194539,
@@ -66,7 +66,7 @@
   {
     "model": "Gradient Boosting",
     "setting": "test @ 0.5",
-    "fit_time_s": 1.7129995822906494,
+    "fit_time_s": 7.782195806503296,
     "threshold": 0.5,
     "accuracy": 0.9759849906191369,
     "precision": 0.7004950495049505,
@@ -82,7 +82,7 @@
   {
     "model": "Gradient Boosting",
     "setting": "test @ val-threshold",
-    "fit_time_s": 1.7129995822906494,
+    "fit_time_s": 7.782195806503296,
     "threshold": 0.8686832888116792,
     "accuracy": 0.9842401500938086,
     "precision": 0.8344155844155844,
