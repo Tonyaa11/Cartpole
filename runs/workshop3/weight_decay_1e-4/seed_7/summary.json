@@ -2,15 +2,15 @@
   "summary": {
     "config": "weight_decay_1e-4",
     "seed": 7,
-    "best_val_return": 488.0,
-    "best_episode": 130,
-    "final_val_smoothed": 132.44,
-    "steps_to_195": 5923,
-    "steps_to_475": null,
-    "total_env_steps": 28734,
-    "train_time_s": 166.8,
+    "best_val_return": 500.0,
+    "best_episode": 190,
+    "final_val_smoothed": 191.60000000000002,
+    "steps_to_195": 6716,
+    "steps_to_475": 23140,
+    "total_env_steps": 27765,
+    "train_time_s": 49.7,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints/workshop3_sweep/weight_decay_1e-4_s7.pt"
+    "checkpoint": "checkpoints\\workshop3\\sweep\\weight_decay_1e-4_s7.pt"
   },
   "config": {
     "name": "weight_decay_1e-4",

@@ -4,13 +4,13 @@
     "seed": 7,
     "best_val_return": 500.0,
     "best_episode": 290,
-    "final_val_smoothed": 189.95999999999998,
-    "steps_to_195": 19981,
+    "final_val_smoothed": 197.94,
+    "steps_to_195": 5160,
     "steps_to_475": null,
-    "total_env_steps": 22181,
-    "train_time_s": 34.8,
+    "total_env_steps": 23777,
+    "train_time_s": 42.5,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints/workshop3_sweep/no_shaping_s7.pt"
+    "checkpoint": "checkpoints\\workshop3\\sweep\\no_shaping_s7.pt"
   },
   "config": {
     "name": "no_shaping",
