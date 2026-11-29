@@ -3,14 +3,14 @@
     "config": "eps_decay_0.995",
     "seed": 42,
     "best_val_return": 500.0,
-    "best_episode": 300,
-    "final_val_smoothed": 325.14,
+    "best_episode": 280,
+    "final_val_smoothed": 304.71999999999997,
     "steps_to_195": 3841,
     "steps_to_475": null,
-    "total_env_steps": 16082,
-    "train_time_s": 43.1,
+    "total_env_steps": 14381,
+    "train_time_s": 26.4,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\eps_decay_0.995_s42.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/eps_decay_0.995_s42.pt"
   },
   "config": {
     "name": "eps_decay_0.995",

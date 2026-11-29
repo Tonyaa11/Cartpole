@@ -3,14 +3,14 @@
     "config": "reference",
     "seed": 42,
     "best_val_return": 500.0,
-    "best_episode": 100,
-    "final_val_smoothed": 161.44,
+    "best_episode": 110,
+    "final_val_smoothed": 114.6,
     "steps_to_195": 3730,
     "steps_to_475": null,
-    "total_env_steps": 21551,
-    "train_time_s": 54.8,
+    "total_env_steps": 20824,
+    "train_time_s": 37.0,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\reference_s42.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/reference_s42.pt"
   },
   "config": {
     "name": "reference",

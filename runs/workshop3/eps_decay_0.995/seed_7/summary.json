@@ -2,15 +2,15 @@
   "summary": {
     "config": "eps_decay_0.995",
     "seed": 7,
-    "best_val_return": 499.9,
-    "best_episode": 300,
-    "final_val_smoothed": 213.88000000000002,
+    "best_val_return": 393.3,
+    "best_episode": 100,
+    "final_val_smoothed": 168.97999999999996,
     "steps_to_195": 2528,
     "steps_to_475": null,
-    "total_env_steps": 15537,
-    "train_time_s": 31.8,
+    "total_env_steps": 14036,
+    "train_time_s": 24.0,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\eps_decay_0.995_s7.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/eps_decay_0.995_s7.pt"
   },
   "config": {
     "name": "eps_decay_0.995",

@@ -4,13 +4,13 @@
     "seed": 99,
     "best_val_return": 500.0,
     "best_episode": 280,
-    "final_val_smoothed": 189.76,
-    "steps_to_195": 17672,
+    "final_val_smoothed": 285.22,
+    "steps_to_195": 6539,
     "steps_to_475": null,
-    "total_env_steps": 27115,
-    "train_time_s": 47.7,
+    "total_env_steps": 30075,
+    "train_time_s": 163.8,
     "n_parameters": 17410,
-    "checkpoint": "checkpoints\\workshop3\\sweep\\weight_decay_1e-4_s99.pt"
+    "checkpoint": "checkpoints/workshop3/sweep/weight_decay_1e-4_s99.pt"
   },
   "config": {
     "name": "weight_decay_1e-4",
