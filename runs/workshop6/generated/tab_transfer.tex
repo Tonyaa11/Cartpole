@@ -1,0 +1,12 @@
+W1 & Logistic regression on pixels (28 px) & method reuse & 1 & 0.993 & 0.945 & 0.959 & 0.972 & 0.688 & 0.883 & 0.081 \\ \hline
+W1 & Random forest on pixels (28 px) & method reuse & 1 & 0.990 & 0.945 & 0.960 & 0.913 & 0.812 & 0.835 & 0.124 \\ \hline
+W1 & Gradient boosting on pixels (28 px) & method reuse & 1 & 0.993 & 0.954 & 0.969 & 0.974 & 0.692 & 0.857 & 0.129 \\ \hline
+W2 & Row-LSTM, random initialisation & architecture reuse & 1 & 0.987 & 0.960 & 0.973 & 0.949 & 0.838 & 0.909 & 0.042 \\ \hline
+W2 & Row-LSTM, W2 weights fine-tuned & hybrid & 1 & 0.991 & 0.961 & 0.970 & 0.969 & 0.756 & 0.904 & 0.041 \\ \hline
+W2 & Row-LSTM, W2 weights frozen & feature reuse & 1 & 0.971 & 0.940 & 0.961 & 0.923 & 0.795 & 0.881 & 0.029 \\ \hline
+W2 & Row-LSTM, random weights frozen & control & 1 & 0.847 & 0.849 & 0.900 & 0.733 & 0.774 & 0.774 & 0.112 \\ \hline
+W2 & CNN, W2 recipe, from scratch & method reuse & 3 & 0.998 & $0.981 \pm 0.002$ & 0.988 & 0.988 & 0.821 & 0.939 & 0.042 \\ \hline
+W4 & CNN, AE encoder frozen & feature reuse & 1 & 0.944 & 0.905 & 0.931 & 0.836 & 0.803 & 0.827 & 0.138 \\ \hline
+W4 & CNN, AE encoder fine-tuned & hybrid & 3 & 0.997 & $0.978 \pm 0.006$ & 0.985 & 0.987 & 0.799 & 0.919 & 0.068 \\ \hline
+W4 & AE anomaly score (normal X-rays only) & unsupervised & 1 & 0.574 & 0.540 & 0.661 & 0.605 & 0.440 & 0.625 & 0.117 \\ \hline
+W5 & CNN, AE init. + WGAN-GP normals & synthetic data & 1 & 0.997 & 0.984 & 0.990 & 0.977 & 0.902 & 0.952 & 0.035 \\ \hline

@@ -1,0 +1,19 @@
+{
+  "method": "PneumoCNN",
+  "init": "ae",
+  "freeze": false,
+  "source": "W4 (AE pre-training) + W2 recipe + W5 (WGAN-GP normals)",
+  "strategy": "fine-tuned",
+  "name": "cnn_ae_r64_balgan_s42",
+  "seed": 42,
+  "best_epoch": 24,
+  "epochs_run": 30,
+  "val_auc": 0.9966104922403124,
+  "aug": "medical",
+  "balance": "none",
+  "res": 64,
+  "preprocessing": "medical",
+  "n_train": 6988,
+  "params": 293841,
+  "train_time_s": 2463.2624893188477
+}
