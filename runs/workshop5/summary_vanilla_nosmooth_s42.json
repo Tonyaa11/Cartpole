@@ -1,0 +1,28 @@
+{
+  "run_name": "vanilla_nosmooth_s42",
+  "model": "vanilla",
+  "seed": 42,
+  "epochs": 150,
+  "batch_size": 128,
+  "config": {
+    "lr": 0.0002,
+    "betas": [
+      0.5,
+      0.999
+    ],
+    "n_critic": 1
+  },
+  "label_smooth": 1.0,
+  "best": {
+    "val_fd": 2.24099338644539,
+    "epoch": 20,
+    "physics_residual": 49.38658795931329,
+    "danger_share": 0.0,
+    "diversity": 0.11540879309177399
+  },
+  "generator_params": 59750,
+  "critic_params": 35009,
+  "train_windows": 20730,
+  "real_danger_share": 0.051133621484041214,
+  "train_time_s": 511.9446585178375
+}

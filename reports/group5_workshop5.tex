@@ -1,0 +1,695 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+% Local: figures in runs/workshop5/figures/  Overleaf: figures/ (see scripts/pack_report.py)
+\graphicspath{{../runs/workshop5/figures/}{figures/}}
+
+% ---------------------------------------------------------------------------
+% Every number quoted in the text comes from generated/macros.tex, which is
+% written by  python src/w5/make_report_w5.py  from the files in runs/workshop5/.
+% Re-running the experiments therefore updates the report automatically.
+% \figw{width}{file}{caption}{label}: full-width figure.
+% ---------------------------------------------------------------------------
+\input{../runs/workshop5/generated/macros.tex}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.8}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\setcounter{dbltopnumber}{2}
+\newcommand{\figw}[4]{%
+  \begin{figure*}[!t]
+    \centering
+    \includegraphics[width=#1]{#2.png}
+    \caption{#3}
+    \label{#4}
+  \end{figure*}}
+
+\begin{document}
+
+\title{Adversarial Generation of Labelled CartPole Trajectories: Vanilla GAN, WGAN-GP and Conditional WGAN-GP for Data Augmentation}
+
+\author{\IEEEauthorblockN{Miguel Angel Torres Ramirez}
+\IEEEauthorblockA{Dept. of Computer Engineering\\
+Universidad Distrital Francisco Jos\'e de Caldas\\
+Email: migatorresr@udistrital.edu.co}
+\and
+\IEEEauthorblockN{Cristian David Romero Gil}
+\IEEEauthorblockA{Dept. of Computer Engineering\\
+Universidad Distrital Francisco Jos\'e de Caldas\\
+Email: cdromerog@udistrital.edu.co}
+\and
+\IEEEauthorblockN{Omar Esteban Pe\~na Sanchez}
+\IEEEauthorblockA{Dept. of Computer Engineering\\
+Universidad Distrital Francisco Jos\'e de Caldas\\
+Email: oepenas@udistrital.edu.co}}
+
+\maketitle
+
+\begin{abstract}
+This report asks whether a generative adversarial network can produce realistic, labelled
+CartPole trajectories, and whether those trajectories improve the Workshop~2 failure
+predictor. The samples are the windows read by the Workshop~2 LSTM: 16 consecutive steps of
+$(x,\dot x,\theta,\dot\theta,a)$ plus the label ``failure within five steps''. A
+DCGAN-style vanilla GAN, a WGAN-GP and a conditional WGAN-GP (cWGAN-GP) share the same
+1-D convolutional generator and are trained with three seeds each for 150 epochs. Quality is
+measured against held-out test windows with a Fr\'echet distance (FD) in the feature space of
+the frozen Workshop~2 network, precision and recall of the generated manifold, a classifier
+two-sample test, an Inception-style score and a domain metric that checks the generated
+transitions against the CartPole equations of motion. WGAN-GP clearly beats the vanilla GAN
+(test FD \wganFD{} versus \vanillaFD; recall \wganRec{} versus \vanillaRec), and conditioning
+lowers the FD further to \cwganFD. Every vanilla run drops the minority ``danger'' class
+entirely (\vanillaDanger\% of the samples, against \realDanger\% in real data), a form of
+partial mode collapse driven by a dominant discriminator. No generator reproduces the
+dynamics: the median physics residual is \wganPhys{} typical steps for WGAN-GP, while real
+windows satisfy the equations to numerical precision, so a two-sample classifier separates
+every generator from real data. Retrained with the Workshop~2 recipe and three seeds, the
+LSTM reaches test F1 \augrealF{} on real data, \augrealvanillaF{} with vanilla samples,
+\augrealwganF{} with WGAN-GP samples and \augrealcwganF{} with cWGAN-GP samples. Synthetic data do
+not help, and samples with unreliable labels hurt. A train-on-synthetic, test-on-real experiment
+(F1 \augtstrcwganF{} for cWGAN-GP against \augtstrwganF{} for WGAN-GP) shows that label
+consistency, not the Fr\'echet distance, decides whether a generator is useful for augmentation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+generative adversarial networks, WGAN-GP, conditional GAN, mode collapse, Fr\'echet distance, data augmentation, time series, CartPole.
+\end{IEEEkeywords}
+
+%% ======================================================================
+\section{Introduction}
+Workshops~1 and~2 trained supervised models to raise an alarm during the last five steps
+before a CartPole episode fails \cite{barto1983,brockman2016}. The best of them, a stacked
+LSTM over the last 16 steps, reached test F1 $=0.865$. Workshop~4 showed that models
+trained without labels can detect failures only partially. In all of these settings the
+limiting resource is the same: failures are rare. Only about one window in twenty is
+labelled ``danger'', and in a physical system each of those examples costs a fall.
+
+Generative modelling offers a way around this scarcity. A generative model that has learned
+the distribution of real trajectories can, in principle, produce new labelled trajectories at
+no cost, which can then be added to the training set of the predictor. This is the
+augmentation pipeline demonstrated by Frid-Adar \emph{et al.} for liver-lesion images
+\cite{fridadar2018}. Generative adversarial networks (GANs) \cite{goodfellow2014} learn
+such a model by playing a two-player game. A generator $G$ maps noise to samples, and a
+discriminator $D$ tries to tell generated samples from real ones. The central questions of
+this workshop are: \emph{can a GAN generate realistic synthetic data from this domain, and can
+the generated data improve the overall system?}
+
+CartPole is a revealing test bed for this question because, unlike images, its data obey
+known equations. The next state is a deterministic function of the current state and the
+action. A generated trajectory can therefore be checked exactly, which is not possible for
+natural images, where ``realistic'' can only be judged by a network or a human.
+
+The contributions are:
+(i) a vanilla GAN, a WGAN-GP and an optional conditional WGAN-GP for labelled multivariate
+windows, with three training seeds each and two ablations of the vanilla GAN;
+(ii) a quality evaluation that combines the metrics requested by the workshop (Fr\'echet
+distance, an Inception-style score and visual inspection) with precision/recall, a
+two-sample test, memorisation checks and an exact physics check;
+(iii) a documented failure-mode analysis (mode collapse of the minority class,
+discriminator dominance, instability); and
+(iv) the data-augmentation experiment of the brief, extended with targeted oversampling of
+the minority class and a train-on-synthetic, test-on-real evaluation.
+
+%% ======================================================================
+\section{Data and Problem Setup}
+
+\subsection{Samples to Generate}
+The dataset is unchanged from Workshop~1: 35,874 states from 400 CartPole-v1 episodes,
+generated with a mixed noisy-expert/random policy, and split by episode (70/15/15, stored in
+\texttt{data/splits.json}). A sample for the GAN is exactly what the Workshop~2 LSTM reads: a
+past-only window of 16 consecutive steps of one episode. Each step is the raw state
+$(x,\dot x,\theta,\dot\theta)$ and the action $a\in\{0,1\}$. The window carries the label of
+its last step: $y=1$ (``danger'') if the episode fails within the next five steps. A
+generated sample is therefore a labelled $16\times5$ window that can be appended directly to
+the Workshop~2 training set.
+
+The GANs are trained on the 20,730 \emph{full} windows of the training episodes (states with
+at least 15 previous steps; 5.1\% danger). The 4,876 full validation windows are used for
+model selection and the 4,460 full test windows only once, for the final quality metrics.
+The first 15 states of each episode have padded windows in Workshop~2; they are not generated,
+because padding is not part of the physical process.
+
+\subsection{Representation for the GAN}
+Each of the five channels is min-max scaled to $[-1,1]$ with the training ranges, matching
+the $\tanh$ output of the generator. The label is added as a sixth channel, constant over the
+16 steps ($+1$ danger, $-1$ safe). The discriminator therefore judges the window and its
+label \emph{together}, and an unconditional generator must invent both. Generated actions
+and labels are thresholded at zero when the samples are converted back to physical units.
+
+%% ======================================================================
+\section{Methods}
+
+\subsection{Architectures}
+The networks follow the DCGAN guidelines \cite{radford2016} with 1-D convolutions over time
+instead of 2-D convolutions over pixels (Table~\ref{tab:arch}). The generator projects a
+32-D Gaussian noise vector to a $128\times4$ tensor and up-samples it twice with transposed
+convolutions to $32\times16$. Batch normalisation \cite{ioffe2015} and ReLU are used between
+layers, and a final convolution with $\tanh$ produces the six channels. The discriminator
+mirrors it with two strided convolutions and LeakyReLU(0.2), followed by a linear layer that
+outputs one score. Weights are initialised from $\mathcal N(0,0.02)$.
+
+The \emph{same} network is the discriminator of the vanilla GAN and the critic of WGAN-GP.
+Only the loss differs. The vanilla discriminator outputs a logit; the sigmoid of the brief
+is applied inside the binary cross-entropy, which is the numerically stable form of the same
+function. The critic outputs an unbounded real score. Neither network uses batch
+normalisation, because the gradient penalty is defined per sample and batch normalisation
+would couple the samples of a batch \cite{gulrajani2017}.
+
+The conditional generator (optional cGAN item, \cite{mirza2014}) receives the noise
+concatenated with the label and outputs only the five physical channels. The requested label
+is appended as the sixth channel, so the discriminator is unchanged. At sampling time the
+labels are drawn with the real training prevalence, or set to ``danger'' for targeted
+oversampling.
+
+\begin{table}[t]
+\caption{Generator and Discriminator/Critic Architectures (Shapes: Channels $\times$ Time Steps)}
+\label{tab:arch}
+\centering
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{p{0.46\columnwidth}p{0.46\columnwidth}}
+\hline
+\textbf{Generator $G$} & \textbf{Discriminator $D$ / Critic $C$} \\ \hline
+$\mathbf z\in\mathbb R^{32}$ ($+y$ for cGAN) & window $6\times16$ \\
+Linear $\rightarrow 128\times4$, BN, ReLU & Conv1d $k4,s2\rightarrow 64\times8$, LReLU \\
+ConvT1d $k4,s2\rightarrow 64\times8$, BN, ReLU & Conv1d $k4,s2\rightarrow128\times4$, LReLU \\
+ConvT1d $k4,s2\rightarrow 32\times16$, BN, ReLU & Linear $\rightarrow 1$ (logit / score) \\
+Conv1d $k3\rightarrow 6\times16$, $\tanh$ & \\ \hline
+59,750 parameters (cGAN: 60,165) & 35,009 parameters \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Vanilla GAN}
+The vanilla GAN optimises the minimax objective of Goodfellow \emph{et al.} \cite{goodfellow2014}:
+\begin{align}
+\min_G\max_D\; V(D,G)={}&\mathbb E_{\mathbf x\sim p_{\rm data}}[\log D(\mathbf x)]\nonumber\\
+&+\mathbb E_{\mathbf z\sim p_z}[\log(1-D(G(\mathbf z)))].
+\label{eq:minimax}
+\end{align}
+For a fixed $G$ the optimal discriminator is $D^\star(\mathbf x)=p_{\rm data}(\mathbf
+x)/(p_{\rm data}(\mathbf x)+p_g(\mathbf x))$, and with $D^\star$ the objective equals
+$2\,\mathrm{JSD}(p_{\rm data}\Vert p_g)-\log 4$. Training $G$ therefore minimises a
+Jensen--Shannon divergence. Each batch performs one discriminator step on 128 real and 128
+generated windows, followed by one generator step. Two standard stabilisers are used. First,
+the generator minimises the non-saturating loss $-\log D(G(\mathbf z))$ instead of
+$\log(1-D(G(\mathbf z)))$; the latter has vanishing gradients when $D$ rejects the fakes
+confidently. Second, one-sided label smoothing sets the real targets to 0.9
+\cite{salimans2016}. Both networks use separate Adam optimisers \cite{kingma2015} with
+learning rate $2\times10^{-4}$ and $\beta=(0.5,0.999)$.
+
+\subsection{WGAN-GP}
+When the supports of $p_{\rm data}$ and $p_g$ barely overlap, which is the usual case early in
+training, the Jensen--Shannon divergence is constant at $\log 2$ and gives no useful gradient
+\cite{arjovsky2017towards}. WGAN \cite{arjovsky2017} replaces it with the Wasserstein-1
+(earth mover's) distance, the cost of the cheapest plan that transports one distribution onto
+the other \cite{villani2009}. By the Kantorovich--Rubinstein duality,
+\begin{equation}
+W(p_{\rm data},p_g)=\sup_{\Vert C\Vert_L\le1}\;
+\mathbb E_{\mathbf x\sim p_{\rm data}}[C(\mathbf x)]-\mathbb E_{\tilde{\mathbf x}\sim p_g}[C(\tilde{\mathbf x})],
+\label{eq:wasserstein}
+\end{equation}
+where the supremum runs over 1-Lipschitz functions $C$, the critic. Unlike the
+Jensen--Shannon divergence, $W$ is continuous in the generator parameters and shrinks
+smoothly as $p_g$ approaches $p_{\rm data}$. The Lipschitz constraint is imposed with the
+gradient penalty of Gulrajani \emph{et al.} \cite{gulrajani2017} rather than weight clipping.
+For random interpolates $\hat{\mathbf x}=\epsilon\mathbf x+(1-\epsilon)\tilde{\mathbf x}$ with
+$\epsilon\sim U[0,1]$, the critic minimises
+\begin{equation}
+L_C=\mathbb E[C(\tilde{\mathbf x})]-\mathbb E[C(\mathbf x)]
++\lambda\,\mathbb E_{\hat{\mathbf x}}\!\left[(\Vert\nabla_{\hat{\mathbf x}}C(\hat{\mathbf x})\Vert_2-1)^2\right],
+\label{eq:gp}
+\end{equation}
+with $\lambda=10$. The optimal critic has gradient norm 1 almost everywhere on the lines between
+real and generated samples, and the penalty enforces this softly where it matters. The
+generator minimises $-\mathbb E[C(G(\mathbf z))]$. The critic takes $n_{\rm critic}=5$ steps
+per generator step, and both networks use Adam with learning rate $10^{-4}$ and
+$\beta=(0,0.9)$, the values of \cite{gulrajani2017}. The quantity
+$\mathbb E[C(\mathbf x)]-\mathbb E[C(G(\mathbf z))]$ is logged as the estimate of the
+Wasserstein distance.
+
+\subsection{Training Protocol and Model Selection}
+All models are trained for 150 epochs (the brief asks for 100 or more) with batch size 128,
+which gives 162 discriminator or critic steps per epoch. The vanilla GAN therefore performs
+about 24,300 generator updates and the WGAN-GP about 4,800. Each configuration is trained with
+seeds 42, 7 and 99. Two ablations of the vanilla GAN with seed 42 probe the stabilisers:
+no label smoothing (real target 1.0) and a five times larger learning rate ($10^{-3}$).
+
+Every epoch logs the losses, the discriminator accuracy on real and generated batches, the
+Wasserstein estimate and the gradient penalty, and the gradient norm reaching each network.
+Every 10 epochs, 2,000 samples drawn from a \emph{fixed} noise batch are scored on the
+validation windows, and 64 of them are saved to disk. The checkpoint with the lowest
+validation FD is the best model of a run, and the seed with the lowest validation FD is the
+selected model of each configuration. The test windows are never used for selection.
+
+\subsection{Generation-Quality Metrics}
+\label{sec:metrics}
+Each selected generator produces 5,000 samples with a fixed noise seed, which are compared
+with the 4,460 real test windows. Loss values alone do not measure quality, so several
+complementary metrics are used. Two reference rows give the scale of every metric. The first
+is 5,000 \emph{real training} windows, the noise floor that a perfect generator would reach.
+The second is a \emph{shuffled-steps} control, in which each of the 16 steps comes from a
+different random training window. This control has exactly the real marginal distribution
+but no temporal structure.
+
+\begin{itemize}
+\item \textbf{Fr\'echet distance (FD).} The FID of Heusel \emph{et al.} \cite{heusel2017}
+compares Gaussian fits of Inception features. No Inception network exists for CartPole, so the
+features are the 64-D final hidden state of the frozen Workshop~2 LSTM, which is the
+representation that model uses to decide ``danger''. The distance is
+$\Vert\bm\mu_r-\bm\mu_g\Vert^2+\mathrm{Tr}(\Sigma_r+\Sigma_g-2(\Sigma_r\Sigma_g)^{1/2})$
+\cite{dowson1982}.
+\item \textbf{Precision and recall} \cite{kynkaanniemi2019}. Each set is approximated by the
+union of $k$-NN balls ($k=5$) in the same feature space. Precision is the share of generated
+samples inside the real manifold (realism), and recall is the share of real samples inside the
+generated manifold (coverage). Mode collapse shows as low recall.
+\item \textbf{Classifier two-sample test (C2ST)} \cite{lopezpaz2017}. This is the
+cross-validated ROC-AUC (5 folds) of a gradient-boosting classifier trained to separate real
+from generated windows. A value of 0.5 means the sets are indistinguishable.
+\item \textbf{Physics residual} (domain metric). For each transition, the CartPole equations
+(the same as in \texttt{src/w3/env.py}) predict $\hat{\mathbf s}_{t+1}=f(\mathbf s_t,a_t)$
+from the window's own state and action. The residual is the mean absolute error of
+$\hat{\mathbf s}_{t+1}$ against the window's $\mathbf s_{t+1}$, divided per variable by the mean
+size of a real one-step change. A residual of 1 means the error is as large as a typical step.
+\item \textbf{Label metrics.} The share of ``danger'' samples (real: about 5\%) checks whether
+the minority mode is covered. The label AUC is the ROC-AUC of the frozen Workshop~2 classifier
+against the labels written by the generator, and asks whether the label is consistent with the
+trajectory.
+\item \textbf{Inception-style score} \cite{salimans2016}:
+$\exp(\mathbb E_{\mathbf x}\,\mathrm{KL}(p(y|\mathbf x)\Vert p(y)))$ with the Workshop~2
+classifier. With two classes it lies in $[1,2]$, and because danger is rare even real data
+scores only \realIS, so the score is read relative to the real row.
+\item \textbf{Structure and memorisation.} These are the Frobenius distance between the
+$5\times5$ channel-correlation matrices and the mean gap in the lag-1 autocorrelation. The NN
+ratio is the median distance of a sample to its nearest \emph{training} window divided by the
+same median for real test windows; a value well below 1 means memorisation. The duplication
+ratio is the within-set nearest-neighbour distance relative to real data; a value well below 1
+means near-duplicate samples.
+\end{itemize}
+
+\subsection{Data-Augmentation Protocol}
+\label{sec:augproto}
+The Workshop~2 LSTM (2 layers, 64 hidden units, 53,569 parameters) is retrained from scratch
+with the Workshop~2 recipe on each training set. The recipe is AdamW with learning rate
+$10^{-3}$ and weight decay $10^{-4}$, a cosine schedule over 40 epochs, batch size 256,
+gradient clipping at 1.0, a positive-class weight recomputed from each training set, and early
+stopping with patience 8 on the validation F1. Validation and test sets are the real Workshop~2
+partitions (5,762 and 5,330 windows, 5.4\% positive in test), and the decision threshold is the
+best-F1 threshold on real validation data. The conditions are the three of the brief plus three
+extensions:
+(a) \emph{real only}, the 24,782 Workshop~2 training windows;
+(b) real $+$ 5,000 windows of the selected vanilla GAN;
+(c) real $+$ 5,000 windows of the selected WGAN-GP;
+(d) real $+$ 5,000 windows of the cWGAN-GP;
+(e) real $+$ 1,500 cWGAN-GP windows conditioned on ``danger'', which roughly doubles the
+minority class; and
+(f) \emph{train on synthetic, test on real} (TSTR) \cite{esteban2017,ravuri2019}, with
+20,000 synthetic windows and no real training data, as a utility metric of each generator.
+Conditions (a)--(e) use seeds 42, 7 and 99, and the synthetic set of a condition is drawn once
+and shared by the three seeds, so the spread across seeds reflects training noise only. TSTR
+uses seed 42.
+
+%% ======================================================================
+\section{Results}
+
+\figw{\textwidth}{fig-w5-training}{Training curves. (a) Vanilla GAN (seed 42):
+discriminator and generator BCE losses and discriminator accuracy on real and generated
+batches. (b) WGAN-GP (seed 42): Wasserstein estimate $\mathbb E[C(\mathbf x)]-\mathbb
+E[C(G(\mathbf z))]$ and gradient penalty. (c) Validation Fr\'echet distance every 10 epochs for
+the three seeds of each model (log scale). (d) Mean gradient norm reaching each network per
+step (log scale).}{fig:training}
+
+\subsection{Training Dynamics and Stability}
+Fig.~\ref{fig:training} contrasts the two training regimes. The vanilla losses do not
+converge (Fig.~\ref{fig:training}a). After epoch 5 the generator loss oscillates between 1.6 and
+4.5, and the discriminator classifies a median of 99\% of the generated windows correctly
+(seed 42; 96--99.9\% for the three seeds). This is a dominant discriminator. Because the generator uses the non-saturating loss,
+the dominance does not produce vanishing gradients. The gradient reaching $G$ instead
+\emph{grows} by two orders of magnitude, to about 280 per step at epoch 150
+(Fig.~\ref{fig:training}d), and the updates become large and noisy. For two of the three
+seeds the validation FD stops improving after 50--70 epochs and then drifts upwards
+(Fig.~\ref{fig:training}c); only seed 99 keeps improving until the end.
+
+WGAN-GP behaves as the theory predicts (Fig.~\ref{fig:training}b). After a short transient in
+the first ten epochs, the Wasserstein estimate decreases almost monotonically from about 3.8
+to 0.46. The gradient penalty stays small (about 0.05 at the end), which shows that the
+critic remains close to 1-Lipschitz. The gradient norms of both networks settle between 5 and
+10, with no explosion and no vanishing. The Wasserstein estimate is also \emph{informative}: it
+falls together with the validation FD, which never happens for the vanilla losses. The three
+WGAN-GP seeds follow nearly the same FD trajectory and are still improving at epoch 150, with
+every best checkpoint at the last evaluation. This happens although WGAN-GP makes five times
+fewer generator updates than the vanilla GAN.
+
+\figw{\textwidth}{fig-w5-samples}{Real versus generated windows, $4\times4$ grids per source
+(16 windows, three of them labelled ``danger'' when the source produces any). Each panel is
+one 16-step window (0.32~s). Blue: pole angle divided by the 12$^\circ$ failure limit; orange:
+cart position divided by the 2.4~m limit (both in $[-1,1]$); grey ticks: actions (up $=$ push
+right); red title: window labelled ``danger''. Top left: real test windows; top right: vanilla
+GAN; bottom left: WGAN-GP; bottom right: conditional WGAN-GP.}{fig:samples}
+
+\subsection{Qualitative Assessment}
+Fig.~\ref{fig:samples} shows the samples side by side with real windows, and
+Fig.~\ref{fig:evolution} shows how they develop during training. Real windows are smooth.
+Over 0.32~s the cart position is almost a straight line, and the pole angle changes slowly and
+consistently with the actions. The danger windows show the pole angle drifting steadily
+towards the limit.
+
+The vanilla samples are recognisably CartPole-like in range: angles and positions stay within
+the limits and the actions alternate in plausible patterns. However, the trajectories zig-zag
+at the step level. The cart position of a vanilla sample changes by 0.37~m per 0.02~s step on
+average, against 0.009~m in real windows, which is physically impossible for a cart under a
+bounded force. No vanilla
+sample is labelled ``danger''. WGAN-GP samples are much smoother and cover the full range of
+angles and offsets. They include danger windows in which the angle grows towards the limit,
+but the cart position still carries a high-frequency jitter that real windows do not have
+(0.09~m per step, ten times the real value). The cWGAN-GP samples are the smoothest. Their danger windows have the rising-angle shape
+of real pre-failure windows, which suggests that the label is tied to the trajectory.
+In Fig.~\ref{fig:evolution}, both generators map every noise vector to nearly the same window
+at epoch 1, which is typical at initialisation; the vanilla collapse is tighter. At epoch 10
+the vanilla windows are diverse in level but still zig-zag \emph{in phase}, all changing
+direction at the same steps, a partial collapse of the temporal pattern. WGAN-GP smooths its
+samples progressively and keeps them diverse.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig-w5-evolution.png}
+\caption{Evolution of the samples (pole angle of 24 windows from a fixed noise batch) for
+WGAN-GP and the vanilla GAN (seed 42) at epochs 1, 10, 50 and 150.}
+\label{fig:evolution}
+\end{figure}
+
+\subsection{Quantitative Quality}
+Table~\ref{tab:quality} gives the test metrics of the selected generators together with the
+two reference rows, and Fig.~\ref{fig:dist} shows the phase space of the pole and the
+distribution of the physics residual.
+
+\begin{table*}[t]
+\caption{Generation Quality on the Real Test Windows (5,000 Samples per Source). FD: Fr\'echet Distance in the Workshop~2 Feature Space; P/R: Precision/Recall; C2ST: Two-Sample-Test AUC (0.5 = Indistinguishable); Phys.: Median Physics Residual (Typical Steps); Danger: Share of Danger Labels; Label AUC: Workshop~2 Classifier versus Generated Labels; Corr.: Correlation-Matrix Gap; NN: Memorisation Ratio; Dup.: Duplication Ratio}
+\label{tab:quality}
+\centering
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccccccccc}
+\hline
+\textbf{Source} & \textbf{FD}$\downarrow$ & \textbf{P}$\uparrow$ & \textbf{R}$\uparrow$ & \textbf{C2ST}$\downarrow$ & \textbf{Phys.}$\downarrow$ & \textbf{Danger (\%)} & \textbf{Label AUC}$\uparrow$ & \textbf{Corr.}$\downarrow$ & \textbf{NN} & \textbf{Dup.} \\ \hline
+\input{../runs/workshop5/generated/tab_quality.tex}
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-w5-distributions.png}
+\caption{Left: phase space of the pole ($\theta$, $\dot\theta$) for 800 random windows of each
+source (all 16 steps). Right: cumulative distribution of the physics residual (error of the
+CartPole equations of motion, in units of a typical real step; log scale). Real windows satisfy
+the equations to floating-point precision ($\sim10^{-7}$).}
+\label{fig:dist}
+\end{figure*}
+
+\textbf{Which model is better?} WGAN-GP is better than the vanilla GAN on every metric. Its
+test FD is \wganFD{} against \vanillaFD, its recall is \wganRec{} against \vanillaRec, and its
+precision is \wganPrec{} against \vanillaPrec. It reproduces the danger prevalence
+(\wganDanger\% against \realDanger\%), its correlation structure is close to that of real data
+(gap \wganCorr{} against \vanillaCorr, with the real-versus-real gap at \realCorr), and its
+Inception-style score (\wganIS) approaches the real value (\realIS). The vanilla GAN
+produces \emph{no} danger window, so its label AUC is undefined and its Inception-style score
+(\vanillaIS) is close to the minimum of 1. The conditional model is the best overall
+(FD \cwganFD, recall \cwganRec). Its labels agree much better with the Workshop~2 classifier
+(label AUC \cwganLabelAUC{} against \wganLabelAUC{} for the unconditional WGAN-GP). When the
+label is an input rather than a generated channel, the generator learns what a danger window
+looks like.
+
+\textbf{What the metrics cannot see.} In the phase space (Fig.~\ref{fig:dist}, left), WGAN-GP
+and cWGAN-GP cover the real cloud well (standard deviation of $\theta$: 3.8$^\circ$ and
+3.9$^\circ$, real 4.1$^\circ$). The vanilla cloud is narrower in $\theta$ (3.3$^\circ$) and
+wider in $\dot\theta$ (0.52~rad/s against 0.40~rad/s). Step by step, however, no generator respects the dynamics
+(Fig.~\ref{fig:dist}, right). Real windows satisfy the equations of motion to numerical
+precision. The median residual is \wganPhys{} typical steps for WGAN-GP, \cwganPhys{} for
+cWGAN-GP and \vanillaPhys{} for the vanilla GAN, against \shufPhys{} for the shuffled
+control. Even the generators with the lowest FD place each state about three typical steps
+away from where physics would put it. This is also why the C2ST saturates at 1.0 for every generator. A
+gradient-boosting model on the flattened window can compute differences between consecutive
+steps and detect the jitter immediately. The real-versus-real C2ST is not 0.5 but
+\realCtst{}, because consecutive windows of the same episode share 15 of their 16 steps. The
+cross-validation folds then contain near-copies of each other, and the classifier can
+recognise individual episodes. The C2ST is therefore only interpreted relative to this floor.
+The FD, which operates in the feature space of a model trained to detect danger, is much less
+sensitive to step-level jitter. A low FD means that the samples ``look right'' to the
+Workshop~2 model, not that they are physically valid.
+
+\textbf{Memorisation.} The NN ratios of the generators lie between \cwganNN{} and
+\vanillaNN{}, so the generated windows are not closer to the training set than real test
+windows are, and no generator copies training data. The duplication ratios (\wganDup{} for
+WGAN-GP) show no near-duplicate samples either.
+
+\begin{table}[t]
+\caption{Robustness across Seeds and Vanilla-GAN Ablations (Test Metrics; Best Epoch and Validation FD Used for Selection). Sel.: Selected Seed}
+\label{tab:seeds}
+\centering
+\setlength{\tabcolsep}{2.2pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\hline
+\textbf{Model} & \textbf{Seed} & \textbf{Ep.} & \textbf{Val FD} & \textbf{FD} & \textbf{P} & \textbf{R} & \textbf{Phys.} & \textbf{Danger\%} \\ \hline
+\input{../runs/workshop5/generated/tab_seeds.tex}
+\end{tabular}}
+\end{table}
+
+\textbf{Robustness.} Table~\ref{tab:seeds} shows that the ranking does not depend on the seed.
+The test FD is \vanillaFDmean{}~$\pm$~\vanillaFDstd{} for the vanilla GAN and
+\wganFDmean{}~$\pm$~\wganFDstd{} for WGAN-GP. The vanilla recall varies between
+\vanillaRecMin{} and \vanillaRecMax{} across seeds, while WGAN-GP stays between
+\wganRecMin{} and \wganRecMax. Every vanilla seed produces \vanillaDangerMax\% danger windows,
+and every WGAN-GP seed produces between \wganDangerMin\% and \wganDangerMax\%.
+
+\figw{\textwidth}{fig-w5-failure}{Failure-mode diagnostics. (a) Validation FD of the
+vanilla GAN, its two ablations and WGAN-GP (seed 42, log scale). (b) Discriminator accuracy on
+generated batches (3-epoch rolling mean) for the vanilla runs. (c) Share of generated windows
+labelled ``danger'' during training for every seed; dashed line: real data.}{fig:failure}
+
+\subsection{Failure-Mode Analysis}
+Table~\ref{tab:failure} summarises the pathologies observed, their evidence and the mitigations
+attempted. Fig.~\ref{fig:failure} shows the diagnostics.
+
+\begin{table*}[t]
+\caption{Failure Modes Observed during Training: Symptom, Evidence, Mitigation and Outcome}
+\label{tab:failure}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{p{0.14\textwidth}p{0.27\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
+\hline
+\textbf{Failure mode} & \textbf{Symptom and evidence} & \textbf{Mitigation attempted} & \textbf{Outcome} \\ \hline
+Complete mode collapse & Vanilla GAN at epoch 1: 24 near-identical windows; at epoch 10 in-phase zig-zag (Fig.~\ref{fig:evolution}) & Continue training; label smoothing & Broken for the baseline; without smoothing the sample diversity stays at 0.05--0.18 (WGAN-GP: 0.9) \\ \hline
+Mode dropping of the minority class & Every vanilla seed generates \vanillaDangerMax\% danger windows (real: \realDanger\%); recall \vanillaRecMin--\vanillaRecMax{} & Switch to WGAN-GP; condition on the label (cWGAN-GP) & WGAN-GP: \wganDanger\% danger, recall \wganRec; cWGAN-GP: prevalence controlled exactly \\ \hline
+Discriminator dominance & Median D accuracy on fakes 0.96--0.999 after epoch 5 (Fig.~\ref{fig:failure}b) & One-sided label smoothing (0.9) & Without smoothing: FD \nosmoothFD, P $=$ \nosmoothPrec, R $=$ \nosmoothRecall{} (collapse) \\ \hline
+Unstable, noisy updates (no vanishing gradients) & Gradient to $G$ grows to $\sim$280 per step; G loss oscillates; FD drifts up after epoch 50 (Fig.~\ref{fig:training}) & Non-saturating loss (prevents vanishing gradients); best-FD checkpointing; WGAN-GP & WGAN-GP gradients stay at 5--10 and the FD falls monotonically \\ \hline
+Learning-rate sensitivity & --- & Ablation with lr $10^{-3}$ (brief suggests lowering it) & Better FD (\highlrFD) and physics (\highlrPhys), but still \highlrDanger\% danger windows \\ \hline
+Physically inconsistent transitions & Physics residual $\approx3$ typical steps for every generator; C2ST $=1.0$ & Conditioning; longer training (WGAN-GP still improving) & Not solved; see Section~\ref{sec:discussion} \\ \hline
+\end{tabular}
+\end{table*}
+
+Three findings deserve comment. First, the dominant pathology of the vanilla GAN is not
+complete mode collapse but \emph{mode dropping} of the minority class
+(Fig.~\ref{fig:failure}c). Danger windows are only 5\% of the data, and they differ from safe
+windows in their label channel and in the rising pole angle. A generator that never produces
+them pays a small price in the Jensen--Shannon objective, and the dominant discriminator gives
+it no gradient towards that region. WGAN-GP initially drops the class as well. Its danger
+share is 0\% from epoch 10 until epoch 80--110, depending on the seed, and then recovers: from
+epoch 130 every seed is within one percentage point of the real prevalence. The Wasserstein distance keeps penalising missing mass wherever it is, so the minority
+mode is eventually covered. Conditioning removes the problem by construction.
+
+Second, label smoothing is essential for the vanilla GAN. Without it the discriminator becomes
+even more confident, the samples collapse to a narrow, unrealistic set (precision
+\nosmoothPrec, recall \nosmoothRecall) and the physics residual rises to \nosmoothPhys.
+
+Third, the brief's advice to \emph{reduce} the learning rate does not apply here. Raising it
+to $10^{-3}$ produced the vanilla run with the best test FD among the ablations (\highlrFD) and
+the lowest physics residual of all models (\highlrPhys), probably because larger steps let the
+generator escape the regions where the discriminator is saturated. It did not fix the
+missing minority class (\highlrDanger\% danger windows, recall \highlrRecall), so the
+selected vanilla model keeps the prescribed learning rate.
+
+\subsection{Data Augmentation}
+\label{sec:aug}
+Table~\ref{tab:aug} and Fig.~\ref{fig:aug} report the Workshop~2 LSTM retrained on each
+training set.
+
+\begin{table*}[t]
+\caption{Data Augmentation with the Workshop~2 LSTM (Same Architecture and Recipe; Real Validation/Test Windows; Mean $\pm$ Std over Seeds). $\Delta$F1: Paired Difference with the Real-Only Baseline (Same Seed)}
+\label{tab:aug}
+\centering
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccccccc}
+\hline
+\textbf{Training set} & \textbf{$n$ train} & \textbf{Pos.\ (\%)} & \textbf{F1} & \textbf{Precision} & \textbf{Recall} & \textbf{PR-AUC} & \textbf{$\Delta$F1} & \textbf{Seeds} \\ \hline
+\input{../runs/workshop5/generated/tab_aug.tex}
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig-w5-augmentation.png}
+\caption{Test F1 (left) and PR-AUC (right) of the Workshop~2 LSTM for each training set. Bars:
+mean over seeds; dots: individual seeds; dashed red line: real-only baseline. Grey bars: train
+on synthetic data only, test on real data (TSTR).}
+\label{fig:aug}
+\end{figure*}
+
+\textbf{Does synthetic augmentation improve the model?} No. The real-only baseline reaches
+test F1 \augrealF{}~$\pm$~\augrealFstd{} and PR-AUC \augrealPR. This is slightly below the
+Workshop~2 checkpoint (F1 0.865), which came from a single training run; the three retrained
+seeds give 0.843--0.853. Adding 5,000
+vanilla windows changes F1 by $\augrealvanillaDelta$ and adding cWGAN-GP windows by
+$\augrealcwganDelta$. Both changes are within one standard deviation across seeds (up to
+\augrealvanillaFstd), and the PR-AUC barely moves (\augrealvanillaPR{} and \augrealcwganPR{}
+against \augrealPR). WGAN-GP windows clearly \emph{hurt}: F1 drops by $\augrealwganDelta$ and
+PR-AUC to \augrealwganPR, consistently for all three seeds (Fig.~\ref{fig:aug}). Targeted
+oversampling of the minority class with 1,500 cWGAN-GP danger windows doubles the share of
+positives to 11\% but also lowers F1 ($\augrealcwgandangerDelta$) and PR-AUC
+(\augrealcwgandangerPR).
+
+\textbf{Does one GAN produce better augmentation than the other?} The ranking is the opposite of
+the ranking by generation quality. The vanilla GAN, the worst generator, is harmless because it
+generates only safe windows: it adds negatives, raises precision (\augrealvanillaPrec{} against
+\augrealPrec) and slightly lowers recall (\augrealvanillaRec{} against \augrealRec), as expected
+when the class weight is recomputed from a training set with fewer positives. WGAN-GP, the better
+generator by FD, injects 218 positives whose labels the Workshop~2 classifier does not
+recognise (label AUC \wganLabelAUC), which amounts to label noise in the rare class. The TSTR
+experiment isolates this effect. A model trained \emph{only} on cWGAN-GP samples reaches test
+F1 \augtstrcwganF{} (ROC-AUC \augtstrcwganROC, PR-AUC \augtstrcwganPR) on real data, so the
+conditional samples carry most of the information needed for the task. WGAN-GP samples give only
+F1 \augtstrwganF{} (PR-AUC \augtstrwganPR). Vanilla samples give a model that cannot detect
+danger at all (F1 \augtstrvanillaF, PR-AUC \augtstrvanillaPR, close to the 5.4\% prevalence),
+because they contain no positive example.
+
+
+\subsection{Cumulative Results}
+Table~\ref{tab:cumulative} extends the cumulative table of Workshop~4 with the Workshop~5
+rows. All rows are evaluated on the same 5,330 test states with a threshold chosen on
+validation. Workshop~3 trained controllers rather than predictors, so it has no row.
+
+\begin{table*}[t]
+\caption{Cumulative Test Results, Workshops 1--5 (Failure Within Five Steps; Same Test States; Threshold Selected on Validation). W1/W4: 16 Engineered Features per State; W2/W5: 16-Step Windows. W5 Rows: Mean over Three Training Seeds}
+\label{tab:cumulative}
+\centering
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lllccccc}
+\hline
+\textbf{WS} & \textbf{Model} & \textbf{Training signal} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\ \hline
+\input{../runs/workshop5/generated/tab_cumulative.tex}
+\end{tabular}
+\end{table*}
+
+%% ======================================================================
+\section{Discussion and Limitations}
+\label{sec:discussion}
+\textbf{Why did synthetic data not help?} Three factors explain the result, in decreasing order of
+importance.
+
+\emph{Label consistency matters more than visual quality.} In the augmentation experiment the
+decisive property of a synthetic window is whether its label is correct. An unconditional
+generator must invent the label together with the trajectory, and it does so poorly (label AUC
+\wganLabelAUC). Conditioning fixes the label and turns the same architecture into a useful data
+source (TSTR F1 \augtstrcwganF). The FD did not predict augmentation utility: WGAN-GP has a much
+lower FD than the vanilla GAN but is the only generator that clearly hurts. TSTR and the label
+AUC predicted it correctly. This agrees with Ravuri and Vinyals, who found that
+classification-based scores reveal deficits that FID and IS miss \cite{ravuri2019}.
+
+\emph{The generated dynamics are not physical.} Every generator places consecutive states about
+three typical steps away from where the equations of motion would put them. The classifier sees
+trajectories that cannot occur and can learn cues that only exist in synthetic data. The
+\emph{danger-only} condition shows this most clearly. It doubles the positives, but the new
+positives come from a distribution that a classifier separates from real data perfectly (C2ST
+$=1.0$), so the decision boundary moves towards synthetic danger rather than real danger.
+A generator that respects the dynamics would need an architecture that generates
+\emph{transitions} (for example, an autoregressive or recurrent generator
+\cite{esteban2017,yoon2019}) or a physics-residual term in the generator loss.
+
+\emph{The real data are not scarce.} The Workshop~2 training set already has 24,782 windows and
+1,380 positives, and the baseline reaches PR-AUC \augrealPR. Augmentation helps most when real
+data are few or when the classifier is far from the attainable performance, as in the
+liver-lesion study of Frid-Adar \emph{et al.} \cite{fridadar2018}. Here 5,000 synthetic windows
+are a 20\% addition to a large set, so their benefit is bounded and their harm is concentrated in
+the rare class.
+
+\textbf{Limitations.} The FD and the label metrics depend on the frozen Workshop~2 network, which
+defines what ``realistic'' means. The C2ST floor (\realCtst) is inflated by overlapping windows, so
+the C2ST is only interpreted relative to it. The augmentation conditions use one synthetic draw
+each, and the TSTR condition uses one training seed. All generators were trained for 150 epochs,
+while WGAN-GP was still improving. A longer run might reduce the physics residual, but the
+residual falls only slowly after epoch 100 (from 3.4 to 3.1 typical steps for seed 42), which
+suggests that the fully-convolutional generator, not the training budget, is the bottleneck.
+
+
+%% ======================================================================
+\section{Conclusions}
+This workshop trained a vanilla GAN, a WGAN-GP and a conditional WGAN-GP to generate labelled
+CartPole windows, and used them to augment the Workshop~2 failure predictor. Three conclusions
+follow. First, WGAN-GP is clearly more stable and better than the vanilla GAN. Its Wasserstein
+estimate falls monotonically and tracks quality, and it beats the vanilla GAN on FD (\wganFD{}
+versus \vanillaFD), recall (\wganRec{} versus \vanillaRec) and coverage of the rare danger class
+(\wganDanger\% versus \vanillaDanger\%). This holds although it makes five times fewer generator
+updates. The vanilla GAN shows the classic pathologies: a dominant discriminator, mode dropping of
+the minority class and complete collapse without label smoothing. Second, the domain makes the
+limits of the usual metrics visible. The generated windows look right to a classifier (low FD),
+but none of them obeys the equations of motion, which a physics check reveals immediately.
+Third, synthetic data did not improve the Workshop~2 model. Vanilla and cWGAN-GP samples are
+neutral, and unconditional WGAN-GP samples hurt (F1 $\augrealwganDelta$). The decisive factor
+is whether the synthetic labels are correct, which TSTR measures and the FD does not. If a
+generator is to serve as a data source, conditioning on the label, checking the samples against
+domain constraints and validating them with TSTR are more important than a better FD.
+
+
+\section*{Reproducibility}
+Code in \path{src/w5/}: \path{gan.py} (generator, discriminator and critic),
+\path{train_gan.py} (training loops, logging and model selection), \path{evaluate_gan.py}
+(quality metrics), \path{generate_samples.py} (sample grids and visualisations),
+\path{augment_and_retrain.py} (augmentation experiment), \path{w5_common.py} (data, physics
+residual and Workshop~2 feature extractor) and \path{make_report_w5.py} (figures, tables and
+every number of this report). The selected generators are
+\path{checkpoints/workshop5/gan_vanilla_best.pt}, \path{gan_wgan_best.pt} and
+\path{gan_cwgan_best.pt}. Training logs, sample snapshots every 10 epochs, the 5,000-sample
+sets and a readable CSV of generated windows are in \path{runs/workshop5/}. The Workshop~2
+model is read from \path{checkpoints/workshop2/model_best.pt}. Split \path{data/splits.json};
+PyTorch on CPU. The files named in the brief (\path{src/gan.py}, \path{src/train_gan.py},
+\path{checkpoints/gan_vanilla_best.pt}, \path{checkpoints/gan_wgan_best.pt}, \ldots) follow the
+repository convention of one folder per workshop (\path{src/w5/}, \path{checkpoints/workshop5/});
+the README lists the correspondence.
+
+\begin{thebibliography}{99}
+\bibitem{barto1983} A.~G. Barto, R.~S. Sutton, and C.~W. Anderson, ``Neuronlike adaptive elements that can solve difficult learning control problems,'' \emph{IEEE Trans. Syst., Man, Cybern.}, vol.~13, no.~5, pp.~834--846, 1983.
+\bibitem{brockman2016} G.~Brockman \emph{et al.}, ``OpenAI Gym,'' arXiv:1606.01540, 2016.
+\bibitem{fridadar2018} M.~Frid-Adar, I.~Diamant, E.~Klang, M.~Amitai, J.~Goldberger, and H.~Greenspan, ``GAN-based synthetic medical image augmentation for increased CNN performance in liver lesion classification,'' \emph{Neurocomputing}, vol.~321, pp.~321--331, 2018.
+\bibitem{goodfellow2014} I.~J. Goodfellow \emph{et al.}, ``Generative adversarial nets,'' in \emph{Proc. NeurIPS}, 2014, pp.~2672--2680.
+\bibitem{radford2016} A.~Radford, L.~Metz, and S.~Chintala, ``Unsupervised representation learning with deep convolutional generative adversarial networks,'' in \emph{Proc. ICLR}, 2016.
+\bibitem{ioffe2015} S.~Ioffe and C.~Szegedy, ``Batch normalization: Accelerating deep network training by reducing internal covariate shift,'' in \emph{Proc. ICML}, 2015, pp.~448--456.
+\bibitem{gulrajani2017} I.~Gulrajani, F.~Ahmed, M.~Arjovsky, V.~Dumoulin, and A.~Courville, ``Improved training of Wasserstein GANs,'' in \emph{Proc. NeurIPS}, 2017, pp.~5767--5777.
+\bibitem{mirza2014} M.~Mirza and S.~Osindero, ``Conditional generative adversarial nets,'' arXiv:1411.1784, 2014.
+\bibitem{salimans2016} T.~Salimans, I.~Goodfellow, W.~Zaremba, V.~Cheung, A.~Radford, and X.~Chen, ``Improved techniques for training GANs,'' in \emph{Proc. NeurIPS}, 2016, pp.~2234--2242.
+\bibitem{kingma2015} D.~P. Kingma and J.~Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc. ICLR}, 2015.
+\bibitem{arjovsky2017towards} M.~Arjovsky and L.~Bottou, ``Towards principled methods for training generative adversarial networks,'' in \emph{Proc. ICLR}, 2017.
+\bibitem{arjovsky2017} M.~Arjovsky, S.~Chintala, and L.~Bottou, ``Wasserstein generative adversarial networks,'' in \emph{Proc. ICML}, 2017, pp.~214--223.
+\bibitem{villani2009} C.~Villani, \emph{Optimal Transport: Old and New}. Berlin, Germany: Springer, 2009.
+\bibitem{heusel2017} M.~Heusel, H.~Ramsauer, T.~Unterthiner, B.~Nessler, and S.~Hochreiter, ``GANs trained by a two time-scale update rule converge to a local Nash equilibrium,'' in \emph{Proc. NeurIPS}, 2017, pp.~6626--6637.
+\bibitem{dowson1982} D.~C. Dowson and B.~V. Landau, ``The Fr\'echet distance between multivariate normal distributions,'' \emph{J. Multivariate Anal.}, vol.~12, no.~3, pp.~450--455, 1982.
+\bibitem{kynkaanniemi2019} T.~Kynk\"a\"anniemi, T.~Karras, S.~Laine, J.~Lehtinen, and T.~Aila, ``Improved precision and recall metric for assessing generative models,'' in \emph{Proc. NeurIPS}, 2019, pp.~3927--3936.
+\bibitem{lopezpaz2017} D.~Lopez-Paz and M.~Oquab, ``Revisiting classifier two-sample tests,'' in \emph{Proc. ICLR}, 2017.
+\bibitem{esteban2017} C.~Esteban, S.~L. Hyland, and G.~R\"atsch, ``Real-valued (medical) time series generation with recurrent conditional GANs,'' arXiv:1706.02633, 2017.
+\bibitem{ravuri2019} S.~Ravuri and O.~Vinyals, ``Classification accuracy score for conditional generative models,'' in \emph{Proc. NeurIPS}, 2019, pp.~12268--12279.
+\bibitem{yoon2019} J.~Yoon, D.~Jarrett, and M.~van der Schaar, ``Time-series generative adversarial networks,'' in \emph{Proc. NeurIPS}, 2019, pp.~5508--5518.
+\bibitem{xu2019} L.~Xu, M.~Skoularidou, A.~Cuesta-Infante, and K.~Veeramachaneni, ``Modeling tabular data using conditional GAN,'' in \emph{Proc. NeurIPS}, 2019, pp.~7335--7345.
+\bibitem{isola2017} P.~Isola, J.-Y. Zhu, T.~Zhou, and A.~A. Efros, ``Image-to-image translation with conditional adversarial networks,'' in \emph{Proc. CVPR}, 2017, pp.~1125--1134.
+\bibitem{theis2016} L.~Theis, A.~van~den~Oord, and M.~Bethge, ``A note on the evaluation of generative models,'' in \emph{Proc. ICLR}, 2016.
+\bibitem{lucic2018} M.~Lucic, K.~Kurach, M.~Michalski, S.~Gelly, and O.~Bousquet, ``Are GANs created equal? A large-scale study,'' in \emph{Proc. NeurIPS}, 2018, pp.~698--707.
+\bibitem{borji2019} A.~Borji, ``Pros and cons of GAN evaluation measures,'' \emph{Comput. Vis. Image Underst.}, vol.~179, pp.~41--65, 2019.
+\bibitem{mescheder2018} L.~Mescheder, A.~Geiger, and S.~Nowozin, ``Which training methods for GANs do actually converge?'' in \emph{Proc. ICML}, 2018, pp.~3481--3490.
+\bibitem{shorten2019} C.~Shorten and T.~M. Khoshgoftaar, ``A survey on image data augmentation for deep learning,'' \emph{J. Big Data}, vol.~6, art.~60, 2019.
+\bibitem{hochreiter1997} S.~Hochreiter and J.~Schmidhuber, ``Long short-term memory,'' \emph{Neural Comput.}, vol.~9, no.~8, pp.~1735--1780, 1997.
+\end{thebibliography}
+
+\end{document}
