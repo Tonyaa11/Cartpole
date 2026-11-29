@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import zipfile; z=zipfile.ZipFile\\('Cartpole-w5-w6.zip'\\); [print\\(n\\) for n in z.namelist\\(\\)[:60]]\")",
+      "Bash(python -c \"import zipfile; z=zipfile.ZipFile\\('group5_workshop5_overleaf.zip'\\); [print\\(n\\) for n in z.namelist\\(\\)[:40]]\")",
+      "Bash(python -c \"import zipfile; z=zipfile.ZipFile\\('group5_medical_final_report_overleaf.zip'\\); [print\\(n\\) for n in z.namelist\\(\\)[:40]]\")",
+      "Bash(python -c \"import zipfile; z=zipfile.ZipFile\\('Cartpole-w5-w6.zip'\\); [print\\(n\\) for n in z.namelist\\(\\)[60:]]\")",
+      "Bash(python -c \"import shutil; shutil.copy2\\('Workshop_6.pdf', 'reports/group5_medical_final_report.pdf'\\); print\\('done'\\)\")",
+      "Bash(python -c \"import shutil, os; shutil.move\\('group5_medical_final_report_overleaf.zip', os.path.join\\('dist','group5_medical_final_report_overleaf.zip'\\)\\); shutil.move\\('group5_workshop5_overleaf.zip', os.path.join\\('dist','group5_workshop5_overleaf.zip'\\)\\) if os.path.exists\\('group5_workshop5_overleaf.zip'\\) else None; print\\('done'\\)\")"
+    ]
+  }
+}
