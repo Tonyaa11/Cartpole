@@ -7,6 +7,8 @@ Usage
     python scripts/pack_report.py 2          # workshop 2
     python scripts/pack_report.py 3          # workshop 3
     python scripts/pack_report.py 4          # workshop 4
+    python scripts/pack_report.py 5          # workshop 5
+    python scripts/pack_report.py 6          # workshop 6 (group5_medical_final_report)
     python scripts/pack_report.py all        # all workshops
 
 Output
@@ -16,7 +18,7 @@ Output
 The zip contains a flat structure Overleaf expects:
     group5_workshop<N>.tex
     figures/<figure>.png   (from runs/workshop<N>/figures/)
-    generated/<table>.tex  (from runs/workshop<N>/generated/, only W3/W4)
+    generated/<table>.tex  (from runs/workshop<N>/generated/, W3 onwards)
 
 The .tex file inside the zip uses  figures/#3.png  and  generated/xxx  paths,
 which is the Overleaf convention.  The source .tex in reports/ uses
@@ -27,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -37,15 +38,20 @@ REPORTS = ROOT / "reports"
 RUNS = ROOT / "runs"
 DIST = ROOT / "dist"
 
-WORKSHOPS = [1, 2, 3, 4]
+WORKSHOPS = [1, 2, 3, 4, 5, 6]
+# Workshop 6 is the final report, with the name required by its brief
+REPORT_NAMES = {6: "group5_medical_final_report"}
 
 
 def _tex_for_overleaf(src: Path, workshop: int) -> str:
     """Return tex source with paths reverted to Overleaf-relative form."""
     text = src.read_text(encoding="utf-8")
 
-    # Remove graphicspath line (Overleaf doesn't need it; figures/ is the cwd)
-    text = re.sub(r"\\graphicspath\{[^\}]+\}\n?", "", text)
+    # Point \graphicspath at figures/ only. The local line has nested braces,
+    # \graphicspath{{../runs/workshopN/figures/}{figures/}}, so the pattern must
+    # consume every {...} group (a plain [^}]+ stops at the first brace and leaves
+    # a dangling "{figures/}}" that breaks the document).
+    text = re.sub(r"\\graphicspath\{(?:\{[^{}]*\})+\}", lambda m: r"\graphicspath{{figures/}}", text)
 
     # Revert figure includes: #3.png -> figures/#3.png  (inside figph / figw)
     # \IfFileExists{X.png} -> \IfFileExists{figures/X.png}
@@ -70,7 +76,7 @@ def _tex_for_overleaf(src: Path, workshop: int) -> str:
 
 
 def pack(workshop: int) -> Path:
-    name = f"group5_workshop{workshop}"
+    name = REPORT_NAMES.get(workshop, f"group5_workshop{workshop}")
     tex_src = REPORTS / f"{name}.tex"
     fig_dir = RUNS / f"workshop{workshop}" / "figures"
     gen_dir = RUNS / f"workshop{workshop}" / "generated"
@@ -93,7 +99,7 @@ def pack(workshop: int) -> Path:
         else:
             print(f"  WARN  no figures found at {fig_dir.relative_to(ROOT)}")
 
-        # generated tables (W3 / W4 only)
+        # generated tables and macros (W3 onwards)
         if gen_dir.exists():
             for f in sorted(gen_dir.iterdir()):
                 zf.write(f, f"generated/{f.name}")
@@ -104,7 +110,7 @@ def pack(workshop: int) -> Path:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Pack workshop report for Overleaf")
-    p.add_argument("workshop", help="workshop number (1-4) or 'all'")
+    p.add_argument("workshop", help="workshop number (1-6) or 'all'")
     args = p.parse_args()
 
     if args.workshop.lower() == "all":
@@ -116,7 +122,7 @@ def main() -> None:
                 raise ValueError
             targets = [n]
         except ValueError:
-            print(f"error: invalid workshop '{args.workshop}' — must be 1, 2, 3, 4, or 'all'")
+            print(f"error: invalid workshop '{args.workshop}' — must be 1-6 or 'all'")
             sys.exit(1)
 
     for n in targets:
