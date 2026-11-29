@@ -1,0 +1,74 @@
+{
+  "vanilla": {
+    "selected": {
+      "run_name": "vanilla_s99",
+      "seed": 99,
+      "best_epoch": 150,
+      "val_fd": 0.3703764239833228
+    },
+    "candidates": [
+      {
+        "run_name": "vanilla_s42",
+        "seed": 42,
+        "best_epoch": 70,
+        "val_fd": 0.9630207787291528
+      },
+      {
+        "run_name": "vanilla_s7",
+        "seed": 7,
+        "best_epoch": 50,
+        "val_fd": 0.7805348299130558
+      },
+      {
+        "run_name": "vanilla_s99",
+        "seed": 99,
+        "best_epoch": 150,
+        "val_fd": 0.3703764239833228
+      }
+    ]
+  },
+  "wgan": {
+    "selected": {
+      "run_name": "wgan_s99",
+      "seed": 99,
+      "best_epoch": 150,
+      "val_fd": 0.11227436899091148
+    },
+    "candidates": [
+      {
+        "run_name": "wgan_s42",
+        "seed": 42,
+        "best_epoch": 150,
+        "val_fd": 0.1425950920164016
+      },
+      {
+        "run_name": "wgan_s7",
+        "seed": 7,
+        "best_epoch": 150,
+        "val_fd": 0.1559977354419939
+      },
+      {
+        "run_name": "wgan_s99",
+        "seed": 99,
+        "best_epoch": 150,
+        "val_fd": 0.11227436899091148
+      }
+    ]
+  },
+  "cwgan": {
+    "selected": {
+      "run_name": "cwgan_s42",
+      "seed": 42,
+      "best_epoch": 140,
+      "val_fd": 0.08258063181622802
+    },
+    "candidates": [
+      {
+        "run_name": "cwgan_s42",
+        "seed": 42,
+        "best_epoch": 140,
+        "val_fd": 0.08258063181622802
+      }
+    ]
+  }
+}
