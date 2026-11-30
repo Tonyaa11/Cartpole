@@ -1,0 +1,22 @@
+{
+  "name": "lstm_finetune_balnone_s42",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "none",
+    "augment": "phys",
+    "seed": 42
+  },
+  "thr_f1": 0.85249981774933,
+  "thr_sens90": 0.7552010416984558,
+  "val": {
+    "auroc": 0.9986243692856644,
+    "auprc": 0.9383037893247019
+  },
+  "train_time_s": 63.75888419151306,
+  "best_epoch": 3,
+  "n_train": 136246,
+  "pos_weight": 1.0,
+  "params": 53569
+}

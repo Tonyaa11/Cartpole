@@ -1,0 +1,12 @@
+1 & TP & 0.999 & 0.50 & atr\'as & sway vel. & 67 & 3 & 0 & 0.0 & -1.03 & Ca\'ida hacia atr\'as 0.5 s antes; el XcoM ya pas\'o el l\'imite del tal\'on; atribuci\'on en la velocidad de balanceo en los \'ultimos pasos: la condici\'on de Hof, aprendida. \\ \hline
+2 & TP & 1.000 & 0.12 & atr\'as & sway vel. & 82 & 0 & 0 & 0.0 & -1.68 & Fase final de una ca\'ida hacia atr\'as; riesgo saturado; domina la velocidad de balanceo. \\ \hline
+3 & TP & 1.000 & 0.14 & atr\'as & sway vel. & 88 & 7 & 80 & 0.0 & -1.76 & P\'erdida de la plantilla (80 \% de la ventana): la atribuci\'on pasa a los canales de balanceo y se ignora el COP congelado; el modelo es robusto a la p\'erdida. \\ \hline
+4 & TP & 0.996 & 0.34 & adel. & sway & 62 & 9 & 0 & 0.0 & +0.88 & Ca\'ida hacia adelante de un paciente d\'ebil: atribuci\'on en la \emph{posici\'on} del balanceo (deriva lenta hacia la punta) m\'as que en la velocidad. \\ \hline
+5 & FN & 0.935 & 0.50 & atr\'as & sway vel. & 63 & 5 & 0 & 0.0 & -1.02 & Fallado solo por el umbral: riesgo 0.94 en el primer paso etiquetado; la alarma llega un paso despu\'es. \\ \hline
+6 & FN & 0.771 & 0.30 & atr\'as & sway vel. & 69 & 1 & 0 & 2.8 & -0.87 & Empuje fuerte de la plataforma (2.8 m/s$^2$): la se\~nal de velocidad es ambigua mientras la plataforma se mueve; el riesgo sube tarde (poca anticipaci\'on). \\ \hline
+7 & FN & 0.077 & 0.46 & atr\'as & sway vel. & 76 & 5 & 0 & 0.0 & -0.81 & Inicio de una ca\'ida lenta hacia atr\'as: el XcoM sigue dentro del l\'imite; ni el modelo ni la regla del XcoM la marcan todav\'ia. \\ \hline
+8 & FP & 0.986 & -- & -- & sway vel. & 54 & 11 & 45 & 3.3 & +1.00 & La perturbaci\'on m\'as fuerte m\'as un 45 \% de p\'erdida de la plantilla; el XcoM llega al l\'imite de la punta pero el paciente se recupera: una casi-ca\'ida real. \\ \hline
+9 & FP & 0.997 & 0.56 & atr\'as & sway vel. & 74 & 0 & 0 & 0.0 & -0.89 & Etiquetada como negativa, pero la ca\'ida llega 0.56 s despu\'es: un aviso temprano, no un error. \\ \hline
+10 & FP & 0.996 & 0.62 & atr\'as & sway vel. & 85 & 0 & 0 & 0.0 & -1.01 & Igual que la 9: ca\'ida 0.62 s despu\'es, justo fuera de la etiqueta de 0.5 s. \\ \hline
+11 & TN & 0.002 & -- & -- & COP vel. & 19 & 0 & 0 & 1.2 & +0.02 & Empuje moderado recuperado; atribuci\'on negativa en el COP: el tobillo ya est\'a corrigiendo. \\ \hline
+12 & TN & 0.000 & -- & -- & COP vel. & 26 & 3 & 0 & 2.5 & +0.37 & Empuje grande recuperado; fuerte atribuci\'on negativa en la velocidad del COP (respuesta correctiva r\'apida). \\ \hline

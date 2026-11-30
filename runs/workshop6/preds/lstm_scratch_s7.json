@@ -1,0 +1,22 @@
+{
+  "name": "lstm_scratch_s7",
+  "cfg": {
+    "init": "scratch",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 7
+  },
+  "thr_f1": 0.9825754382857511,
+  "thr_sens90": 0.9575731754302979,
+  "val": {
+    "auroc": 0.9973065689472176,
+    "auprc": 0.9260934501601941
+  },
+  "train_time_s": 89.34949398040771,
+  "best_epoch": 6,
+  "n_train": 136246,
+  "pos_weight": 18.055384615384614,
+  "params": 53569
+}

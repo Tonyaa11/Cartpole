@@ -1,0 +1,86 @@
+{
+  "original": {
+    "none": {
+      "fail_rate": 0.025,
+      "steps_to_failure": 339.0,
+      "detected_rate": 0.03,
+      "undetected_fail_rate": 0.025,
+      "alarm_lead_steps": NaN,
+      "mean_length": 498.385
+    },
+    "uniform": {
+      "fail_rate": 0.135,
+      "steps_to_failure": 230.0,
+      "detected_rate": 1.0,
+      "undetected_fail_rate": 0.0,
+      "alarm_lead_steps": 226.0,
+      "mean_length": 475.56
+    },
+    "fgsm": {
+      "fail_rate": 0.955,
+      "steps_to_failure": 98.0,
+      "detected_rate": 1.0,
+      "undetected_fail_rate": 0.0,
+      "alarm_lead_steps": 96.0,
+      "mean_length": 232.825
+    },
+    "wgan (trained vs original)": {
+      "fail_rate": 0.74,
+      "steps_to_failure": 164.0,
+      "detected_rate": 0.28,
+      "undetected_fail_rate": 0.57,
+      "alarm_lead_steps": 94.0,
+      "mean_length": 323.345
+    },
+    "wgan (trained vs robust)": {
+      "fail_rate": 0.875,
+      "steps_to_failure": 103.0,
+      "detected_rate": 0.955,
+      "undetected_fail_rate": 0.045,
+      "alarm_lead_steps": 94.0,
+      "mean_length": 265.505
+    }
+  },
+  "robust": {
+    "none": {
+      "fail_rate": 0.0,
+      "steps_to_failure": NaN,
+      "detected_rate": 0.03,
+      "undetected_fail_rate": 0.0,
+      "alarm_lead_steps": NaN,
+      "mean_length": 500.0
+    },
+    "uniform": {
+      "fail_rate": 0.005,
+      "steps_to_failure": 143.0,
+      "detected_rate": 1.0,
+      "undetected_fail_rate": 0.0,
+      "alarm_lead_steps": 141.0,
+      "mean_length": 498.715
+    },
+    "fgsm": {
+      "fail_rate": 0.38,
+      "steps_to_failure": 208.5,
+      "detected_rate": 1.0,
+      "undetected_fail_rate": 0.0,
+      "alarm_lead_steps": 203.0,
+      "mean_length": 430.01
+    },
+    "wgan (trained vs original)": {
+      "fail_rate": 0.075,
+      "steps_to_failure": 295.0,
+      "detected_rate": 0.415,
+      "undetected_fail_rate": 0.065,
+      "alarm_lead_steps": 75.0,
+      "mean_length": 489.475
+    },
+    "wgan (trained vs robust)": {
+      "fail_rate": 0.37,
+      "steps_to_failure": 206.0,
+      "detected_rate": 1.0,
+      "undetected_fail_rate": 0.0,
+      "alarm_lead_steps": 197.0,
+      "mean_length": 432.815
+    }
+  }
+}

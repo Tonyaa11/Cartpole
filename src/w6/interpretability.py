@@ -1,237 +1,313 @@
 """
-interpretability.py - Grad-CAM, occlusion maps and explanation checks (Workshop 6).
+interpretability.py - Explanations for the fall predictor and the assist controllers.
 
-Machine Learning - Workshop 6 (Medical Domain Adaptation & Clinical Integration)
+Machine Learning - Workshop 6 (Medical Robotics Control Adaptation, Team 5)
 
-Explanation methods
--------------------
-* Grad-CAM (Selvaraju et al., 2017) on the last convolutional layer of
-  PneumoCNN (8 x 8 map for 64 x 64 inputs, before the last pooling):
-      alpha_k = mean_ij d y / d A_k(i, j),   L = ReLU( sum_k alpha_k A_k )
-  where y is the logit of the PREDICTED class (the pneumonia logit for a
-  pneumonia prediction, its negative for a normal prediction), up-sampled to
-  the image size.
-* Occlusion sensitivity (Zeiler & Fergus, 2014): a 12 x 12 patch at the image
-  mean slides with stride 4; the map is the drop of the predicted-class
-  probability. Model-agnostic, so it cross-checks Grad-CAM.
+The models of this workshop read short multichannel time series, not images,
+so the saliency methods of the brief are adapted to (time step x channel)
+inputs:
 
-Explanation checks (do the maps deserve trust?)
------------------------------------------------
-* Faithfulness - deletion curve (Petsiuk et al., 2018): pixels are removed in
-  order of decreasing saliency (replaced by a blurred copy of the image) and
-  the predicted-class probability is tracked; a faithful map makes it fall
-  fast (low area under the curve). Compared with a random ordering.
-* Sanity check - model randomisation (Adebayo et al., 2018): the weights of the
-  last block and the head are re-initialised; if the Grad-CAM map barely
-  changes (high rank correlation), the map does not depend on what the model
-  learned.
-* Anatomical plausibility proxy: share of the map in the outer 12 % border
-  band of the image (labels, markers, collimation edges, arms; never lung
-  parenchyma). Lung masks are not available for PneumoniaMNIST, so this is a
-  coarse, conservative proxy; the qualitative review of 15 cases complements it.
+Fall predictor (fine-tuned W2 LSTM)
+    * Integrated gradients (Sundararajan et al., 2017) from a quiet-standing
+      baseline (all CartPole coordinates 0, no assist). Each attribution says
+      how much one channel at one time step pushed the fall risk up or down.
+      Attributions sum to p(window) - p(baseline) in logit space
+      (completeness).
+    * Occlusion per channel: the risk drop when one channel is replaced by its
+      quiet-standing value.
+    * Validation against biomechanics. The extrapolated centre of mass
+      XcoM = x + v / omega0 (Hof et al., 2005) says that the COM position AND
+      velocity near the end of the window should drive the risk. The checks
+      are: channel shares, recency, rank correlation with the XcoM margin, a
+      deletion test against random deletion, and a model-randomisation sanity
+      check (Adebayo et al., 2018).
+    * 12 test cases (true / false positives and negatives) for the
+      qualitative review.
+
+Controllers
+    * Policy maps over the (sway angle, sway velocity) plane.
+    * Effective gains d tau / d theta and d tau / d theta_dot around quiet
+      stance (secant over a moderate sway), compared with the tuned PD (a
+      clinician can read "stiffness" and "damping").
 
 Usage
 -----
-    python src/w6/interpretability.py                 # explains the selected model
+    python src/w6/interpretability.py
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict
 
 import numpy as np
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from scipy.stats import spearmanr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from w6.models import PneumoCNN  # noqa: E402
+from w1.dataset import ROOT_DIR  # noqa: E402
+from w2.model import build_model  # noqa: E402
+from w6.medical_preprocessing import CP_COLS, exo_to_action, load_split, load_trials, usable_rows  # noqa: E402
 
-BORDER = 0.12
+RUNS_DIR = ROOT_DIR / "runs" / "workshop6"
+CKPT_DIR = ROOT_DIR / "checkpoints" / "workshop6"
+OUT_JSON = RUNS_DIR / "explanations.json"
+MAIN = "lstm_finetune_s42"
+torch.set_num_threads(2)
 
 
-def target_layer(model: PneumoCNN) -> nn.Module:
-    """Last ReLU of the last convolutional block (before its max pooling)."""
-    return model.encoder.blocks[-1][5]
-
-
-def gradcam(model: PneumoCNN, x: torch.Tensor, batch: int = 64) -> np.ndarray:
-    """Grad-CAM maps of the predicted class, normalised to [0, 1] per image.
+def load_predictor(name: str = MAIN):
+    """Load a W6 predictor checkpoint.
 
     Args:
-        model (PneumoCNN): Trained classifier (put in eval mode here).
-        x (torch.Tensor): Images (n, 1, H, W), standardised.
-        batch (int): Images per backward pass.
+        name (str): Run name.
 
     Returns:
-        np.ndarray: Maps (n, H, W).
+        tuple: (model, mean, scale, meta).
     """
-    model.eval()
-    store = {}
-    handle = target_layer(model).register_forward_hook(lambda m, i, o: store.__setitem__("A", o))
-    maps = []
-    try:
-        for s in range(0, len(x), batch):
-            xb = x[s:s + batch].clone().requires_grad_(False)
-            logit = model(xb)
-            sign = torch.where(logit >= 0, 1.0, -1.0)           # explain the predicted class
-            A = store["A"]
-            grads = torch.autograd.grad((sign * logit).sum(), A)[0]
-            w = grads.mean(dim=(2, 3), keepdim=True)
-            cam = F.relu((w * A).sum(1, keepdim=True))
-            cam = F.interpolate(cam, size=x.shape[-2:], mode="bilinear", align_corners=False)[:, 0]
-            cam = cam - cam.amin(dim=(1, 2), keepdim=True)
-            cam = cam / cam.amax(dim=(1, 2), keepdim=True).clamp_min(1e-8)
-            maps.append(cam.detach().numpy())
-    finally:
-        handle.remove()
-    return np.concatenate(maps)
+    ck = torch.load(CKPT_DIR / f"pred_{name}.pt", map_location="cpu", weights_only=False)
+    m = build_model(ck["model_cfg"])
+    m.load_state_dict(ck["model_state"])
+    return m.eval(), np.asarray(ck["scaler_mean"]), np.asarray(ck["scaler_scale"]), ck["meta"]
+
+
+def _logit(model, X: torch.Tensor) -> torch.Tensor:
+    """Logits of standardised windows (all windows have 16 real steps)."""
+    lengths = torch.full((len(X),), X.shape[1], dtype=torch.long)
+    return model(X, lengths)
+
+
+def integrated_gradients(model, Xz: np.ndarray, base: np.ndarray, steps: int = 32) -> np.ndarray:
+    """Integrated gradients of the logit (Riemann midpoint rule).
+
+    Args:
+        model: Predictor (eval mode).
+        Xz (np.ndarray): Standardised windows ``(n, 16, 5)``.
+        base (np.ndarray): Standardised baseline window ``(16, 5)``.
+        steps (int): Interpolation steps.
+
+    Returns:
+        np.ndarray: Attributions ``(n, 16, 5)``.
+    """
+    model.eval()           # eval mode: no dropout (CPU RNNs support backward in eval mode)
+    x = torch.as_tensor(Xz, dtype=torch.float32)
+    b = torch.as_tensor(base, dtype=torch.float32)[None]
+    total = torch.zeros_like(x)
+    for k in range(steps):
+        a = (k + 0.5) / steps
+        xi = (b + a * (x - b)).requires_grad_(True)
+        g = torch.autograd.grad(_logit(model, xi).sum(), xi)[0]
+        total += g
+    return ((x - b) * total / steps).detach().numpy()
 
 
 @torch.no_grad()
-def predicted_class_prob(model: PneumoCNN, x: torch.Tensor, pred: torch.Tensor) -> np.ndarray:
-    """Probability of a fixed class (``pred``: 1 pneumonia, 0 normal) for each image."""
-    model.eval()
-    p = torch.cat([torch.sigmoid(model(x[s:s + 256])) for s in range(0, len(x), 256)])
-    return torch.where(pred.bool(), p, 1 - p).numpy()
+def prob(model, Xz: np.ndarray) -> np.ndarray:
+    """Fall probabilities of standardised windows."""
+    return torch.sigmoid(_logit(model, torch.as_tensor(Xz, dtype=torch.float32))).numpy()
 
 
-@torch.no_grad()
-def occlusion(model: PneumoCNN, x: torch.Tensor, patch: int = 12, stride: int = 4) -> np.ndarray:
-    """Occlusion-sensitivity maps (drop of the predicted-class probability).
-
-    Args:
-        model (PneumoCNN): Trained classifier.
-        x (torch.Tensor): Images (n, 1, H, W).
-        patch (int): Occluding square size (pixels).
-        stride (int): Step between patch positions.
+def explain_predictor() -> Dict:
+    """Global and case-level explanations of the main fall predictor.
 
     Returns:
-        np.ndarray: Maps (n, H, W) normalised to [0, 1] (0 = no effect).
+        Dict: Channel / time attribution profiles, validation checks and the
+        12 qualitative cases.
     """
-    model.eval()
-    H, W = x.shape[-2:]
-    pos = [(i, j) for i in range(0, H - patch + 1, stride) for j in range(0, W - patch + 1, stride)]
-    out = []
-    for img in x:
-        p0 = torch.sigmoid(model(img[None]))[0]
-        cls = (p0 >= 0.5).float()
-        batch = img.repeat(len(pos), 1, 1, 1)
-        for k, (i, j) in enumerate(pos):
-            batch[k, :, i:i + patch, j:j + patch] = 0.0                 # 0 = training mean
-        p = torch.cat([torch.sigmoid(model(batch[s:s + 256])) for s in range(0, len(batch), 256)])
-        drop = (torch.where(cls.bool(), p0 - p, p - p0)).clamp_min(0).numpy()
-        heat, cnt = np.zeros((H, W)), np.zeros((H, W))
-        for k, (i, j) in enumerate(pos):
-            heat[i:i + patch, j:j + patch] += drop[k]
-            cnt[i:i + patch, j:j + patch] += 1
-        heat = heat / np.maximum(cnt, 1)
-        out.append(heat / max(heat.max(), 1e-8))
-    return np.stack(out)
+    model, mean, scale, meta = load_predictor()
+    thr = meta["thr_f1"]
+    d = load_split("test")
+    rows = usable_rows(d)
+    F = np.concatenate([d["cp"], d["action"][:, None]], axis=1)
+    Fz = np.clip((F - mean) / scale, -8, 8).astype(np.float32)
+    idx = rows[:, None] + np.arange(-15, 1)[None, :]
+    y = d["label"][rows]
+    preds = np.load(RUNS_DIR / "preds" / f"{MAIN}.npz")["p_test"]
+    base = np.clip((np.array([0, 0, 0, 0, exo_to_action(np.zeros(1))[0]]) - mean) / scale, -8, 8)
+    base = np.repeat(base[None], 16, axis=0).astype(np.float32)
+    rng = np.random.RandomState(0)
 
+    # ---- global profile on random positive / negative windows -----------------
+    pos = rng.choice(np.flatnonzero(y == 1), 600, replace=False)
+    neg = rng.choice(np.flatnonzero(y == 0), 600, replace=False)
+    out = {"channels": CP_COLS, "threshold": thr}
+    for lab, sel in (("pos", pos), ("neg", neg)):
+        A = integrated_gradients(model, Fz[idx[sel]], base)
+        absA = np.abs(A)
+        out[f"channel_share_{lab}"] = (absA.sum((0, 1)) / absA.sum()).tolist()
+        out[f"time_profile_{lab}"] = (absA.sum((0, 2)) / absA.sum()).tolist()
+        out[f"signed_channel_{lab}"] = A.sum(1).mean(0).tolist()
+        if lab == "pos":
+            A_pos = A
+    # completeness check: sum of attributions vs logit difference
+    lg = lambda p: np.log(p / (1 - p))  # noqa: E731
+    p_sel, p_base = prob(model, Fz[idx[pos[:200]]]), prob(model, base[None])[0]
+    out["completeness_error"] = float(np.mean(np.abs(A_pos[:200].sum((1, 2)) - (lg(p_sel) - lg(p_base)))))
+    out["recent_share_pos"] = float(np.sum(out["time_profile_pos"][-5:]))   # last 100 ms
 
-def blur(x: torch.Tensor, k: int = 9) -> torch.Tensor:
-    """Strong box blur used as the 'removed information' baseline."""
-    w = torch.ones(1, 1, k, k) / (k * k)
-    return F.conv2d(F.pad(x, (k // 2,) * 4, mode="replicate"), w)
+    # ---- agreement with biomechanics: XcoM margin -----------------------------
+    from scipy.stats import spearmanr
+    xc = np.abs(d["xcom_n"][rows])
+    sample = rng.choice(len(rows), 20000, replace=False)
+    out["spearman_risk_vs_xcom"] = float(spearmanr(preds[sample], xc[sample]).correlation)
+    # (over ALL windows both scores are ~0 and their ranking is noise, so we also
+    #  compare the ordering of the pre-fall windows and the overlap of the top 2 %)
+    out["spearman_pos_vs_xcom"] = float(spearmanr(preds[y == 1], xc[y == 1]).correlation)
+    k = int(0.02 * len(preds))
+    out["top2_overlap_xcom"] = float(len(set(np.argsort(-preds)[:k]) & set(np.argsort(-xc)[:k])) / k)
+    # false alarms that are in fact early warnings (fall within 1.5 s, beyond the 0.5 s label)
+    tri_all = load_trials()
+    tri_t = tri_all[tri_all.split == "test"].set_index("episode")
+    ep_r = d["episode"][rows]
+    fell_r = tri_t.loc[ep_r, "fell"].to_numpy()
+    to_fall = np.where(fell_r, tri_t.loc[ep_r, "n_steps"].to_numpy() - d["t_idx"][rows], 10 ** 6)
+    fp = (preds >= thr) & (y == 0)
+    out["fp_count"] = int(fp.sum())
+    out["fp_near_fall_share"] = float(np.mean(to_fall[fp] <= 75))
 
+    # ---- occlusion per channel (replace channel by quiet stance) --------------
+    Xp = Fz[idx[pos]]
+    p0 = prob(model, Xp)
+    occ = []
+    for c in range(5):
+        Xo = Xp.copy()
+        Xo[..., c] = base[:, c]
+        occ.append(float(np.mean(p0 - prob(model, Xo))))
+    out["occlusion_drop_pos"] = occ
 
-@torch.no_grad()
-def deletion_auc(model: PneumoCNN, x: torch.Tensor, saliency: np.ndarray, steps: int = 20,
-                 seed: int = 0) -> Dict[str, np.ndarray]:
-    """Deletion curves for a saliency ordering and a random ordering.
+    # ---- deletion test: top-k attributed cells vs random cells ----------------
+    k = 8
+    flat = np.abs(A_pos).reshape(len(A_pos), -1)
+    top = np.argsort(-flat, axis=1)[:, :k]
+    Xd, Xr = Xp.copy().reshape(len(Xp), -1), Xp.copy().reshape(len(Xp), -1)
+    bflat = base.reshape(-1)
+    for i in range(len(Xp)):
+        Xd[i, top[i]] = bflat[top[i]]
+        r = rng.choice(flat.shape[1], k, replace=False)
+        Xr[i, r] = bflat[r]
+    out["deletion_drop_top"] = float(np.mean(p0 - prob(model, Xd.reshape(Xp.shape))))
+    out["deletion_drop_random"] = float(np.mean(p0 - prob(model, Xr.reshape(Xp.shape))))
+    out["deletion_k"] = k
 
-    Args:
-        model (PneumoCNN): Trained classifier.
-        x (torch.Tensor): Images (n, 1, H, W).
-        saliency (np.ndarray): Maps (n, H, W).
-        steps (int): Number of deletion steps (each removes 1/steps of the pixels).
-        seed (int): Seed of the random ordering.
+    # ---- model-randomisation sanity check (Adebayo et al., 2018) ---------------
+    torch.manual_seed(0)                       # reproducible random-weight model
+    rnd = build_model(torch.load(CKPT_DIR / f"pred_{MAIN}.pt", map_location="cpu",
+                                 weights_only=False)["model_cfg"]).eval()
+    A_rnd = integrated_gradients(rnd, Xp[:200], base)
+    from scipy.stats import spearmanr as sp
+    rho = [sp(np.abs(A_pos[i]).ravel(), np.abs(A_rnd[i]).ravel()).correlation for i in range(200)]
+    out["randomisation_spearman"] = float(np.nanmean(rho))
 
-    Returns:
-        Dict[str, np.ndarray]: per-image area under the curve for ``saliency``
-        and ``random`` orderings, and the mean curves.
-    """
-    model.eval()
-    n, _, H, W = x.shape
-    p0 = torch.sigmoid(model(x))
-    pred = (p0 >= 0.5).float()
-    base = blur(x)
-    rng = np.random.default_rng(seed)
-    res = {}
-    for name, order in (("saliency", np.argsort(-saliency.reshape(n, -1), axis=1)),
-                        ("random", np.argsort(rng.random((n, H * W)), axis=1))):
-        curves = []
-        for s in range(steps + 1):
-            k = int(round(s / steps * H * W))
-            mask = torch.zeros(n, H * W)
-            if k:
-                mask.scatter_(1, torch.as_tensor(order[:, :k]), 1.0)
-            mask = mask.view(n, 1, H, W)
-            xs = x * (1 - mask) + base * mask
-            p = torch.sigmoid(model(xs))
-            curves.append(torch.where(pred.bool(), p, 1 - p).numpy())
-        C = np.stack(curves, axis=1)                                   # (n, steps + 1)
-        res[f"{name}_auc"] = np.trapezoid(C, dx=1.0 / steps, axis=1)
-        res[f"{name}_curve"] = C.mean(axis=0)
-    return res
-
-
-def randomisation_check(model: PneumoCNN, x: torch.Tensor, seed: int = 0) -> np.ndarray:
-    """Rank correlation between Grad-CAM of the trained and a partly randomised model.
-
-    The last convolutional block and the head are re-initialised (cascading
-    randomisation from the top, Adebayo et al., 2018).
-
-    Returns:
-        np.ndarray: Spearman correlation per image (near 0 = the explanation
-        depends on the learned weights, as it should).
-    """
-    import copy
-    torch.manual_seed(seed)
-    rnd = copy.deepcopy(model)
-    for m in list(rnd.encoder.blocks[-1].modules()) + list(rnd.head.modules()):
-        if hasattr(m, "reset_parameters") and m is not rnd.encoder.blocks[-1]:
-            m.reset_parameters()
-    a, b = gradcam(model, x), gradcam(rnd, x)
-    return np.array([spearmanr(a[i].ravel(), b[i].ravel())[0] for i in range(len(x))])
-
-
-def border_fraction(maps: np.ndarray, band: float = BORDER) -> np.ndarray:
-    """Share of each saliency map that falls in the outer border band of the image."""
-    n, H, W = maps.shape
-    bh, bw = int(round(band * H)), int(round(band * W))
-    inner = np.zeros((H, W), bool)
-    inner[bh:H - bh, bw:W - bw] = True
-    tot = maps.reshape(n, -1).sum(1).clip(1e-8)
-    return maps[:, ~inner].sum(1) / tot
-
-
-def select_cases(y: np.ndarray, p: np.ndarray, thr: float, n_tp: int = 5, n_tn: int = 4,
-                 n_fp: int = 3, n_fn: int = 3) -> List[dict]:
-    """Deterministic selection of 15 test cases for the qualitative review.
-
-    True positives / negatives: spread over the confidence range (quantiles),
-    false positives / negatives: the most confident errors (the dangerous ones).
-
-    Returns:
-        List[dict]: ``index``, ``outcome`` (TP/TN/FP/FN), ``label``, ``prob``.
-    """
-    pred = p >= thr
+    # ---- 12 qualitative cases ---------------------------------------------------
+    alarm = preds >= thr
+    tri = load_trials()
+    tri = tri[tri.split == "test"].set_index("episode")
+    groups = {"TP": np.flatnonzero(alarm & (y == 1)), "FN": np.flatnonzero(~alarm & (y == 1)),
+              "FP": np.flatnonzero(alarm & (y == 0)), "TN": np.flatnonzero(~alarm & (y == 0))}
+    want = {"TP": 4, "FN": 3, "FP": 3, "TN": 2}
     cases = []
-    for name, mask, k, mode in (("TP", pred & (y == 1), n_tp, "spread"), ("TN", ~pred & (y == 0), n_tn, "spread"),
-                                ("FP", pred & (y == 0), n_fp, "worst"), ("FN", ~pred & (y == 1), n_fn, "worst")):
-        idx = np.flatnonzero(mask)
-        if not len(idx):
+    for g, n in want.items():
+        cand = groups[g]
+        if g == "TN":   # informative negatives: the patient is being perturbed
+            cand = cand[np.abs(d["accel"][rows][cand]) > 1.0]
+        if g == "FP":   # spread over different causes: one during a dropout
+            drop = cand[d["missing"][rows][cand] > 0]
+            cand = np.r_[drop[:1], cand] if len(drop) else cand
+        pick = cand[:: max(1, len(cand) // (n * 7))][:n] if len(cand) else []
+        for j in pick:
+            r = rows[j]
+            A = integrated_gradients(model, Fz[idx[j]][None], base)[0]
+            ep = int(d["episode"][r])
+            steps_to_fall = int(tri.loc[ep, "n_steps"] - d["t_idx"][r]) if tri.loc[ep, "fell"] else None
+            cases.append(dict(kind=g, row=int(r), episode=ep, pid=int(d["pid"][r]), prob=float(preds[j]),
+                              label=int(y[j]), steps_to_fall=steps_to_fall,
+                              fall_side=int(tri.loc[ep, "fall_side"]) if tri.loc[ep, "fell"] else 0,
+                              window=F[idx[j]].tolist(), attribution=A.tolist(),
+                              channel_share=(np.abs(A).sum(0) / np.abs(A).sum()).tolist(),
+                              missing=float(d["missing"][idx[j]].mean()),
+                              accel=float(np.abs(d["accel"][idx[j]]).max()),
+                              xcom_last=float(d["xcom_n"][r])))
+    out["cases"] = cases
+    return out
+
+
+def explain_controllers() -> Dict:
+    """Policy maps and local gains of the assist controllers.
+
+    Returns:
+        Dict: Grids of torque over (theta, theta_dot) and local gains.
+    """
+    from w6.controllers import load_controller
+    from w6.medical_preprocessing import load_cohort
+    coh = load_cohort()
+    one = coh[coh.split == "test"].iloc[:1].reset_index(drop=True)
+    th = np.linspace(-0.25, 0.25, 41)
+    om = np.linspace(-1.0, 1.0, 41)
+    TT, OO = np.meshgrid(th, om)
+    n = TT.size
+    out = {"theta": th.tolist(), "theta_dot": om.tolist()}
+    big = __import__("pandas").concat([one] * n, ignore_index=True)
+    h, xr = float(one.h[0]), float(one.x_ref[0])
+    heel, toe = float(one.x_heel[0]), float(one.x_toe[0])
+    from w6.medical_preprocessing import OMEGA_CP
+    from w6.balance_env import patient_omega0
+    w_ratio = OMEGA_CP / float(patient_omega0(np.array([h]))[0])
+
+    def phys(theta_cp, thdot_cp):
+        # inverse of the CartPole-coordinate mapping (for the PD controllers)
+        u = theta_cp / 0.2095
+        x_com = xr + np.where(u >= 0, u * (toe - xr), u * (xr - heel))
+        v = thdot_cp / 0.2095 / w_ratio
+        v_com = np.where(v >= 0, v * (toe - xr), v * (xr - heel))
+        return x_com, v_com
+
+    x_com, v_com = phys(TT.ravel(), OO.ravel())
+    obs = {"cp_full": np.stack([np.zeros(n), np.zeros(n), TT.ravel(), OO.ravel()], axis=1),
+           "x_com": x_com, "v_com": v_com, "x_ref": np.full(n, xr), "cmd_prev": np.zeros(n)}
+    for name in ("pd", "gravity", "dqn2_zeroshot", "dqn5_finetune_s42", "dqn5_scratch_s42", "ppo_scratch_s42"):
+        try:
+            c = load_controller(name, big)
+        except FileNotFoundError:
             continue
-        if mode == "worst":                       # most confident errors
-            conf = p[idx] if name == "FP" else 1 - p[idx]
-            chosen = idx[np.argsort(-conf)[:k]]
-        else:                                     # spread over confidence
-            order = idx[np.argsort(p[idx])]
-            chosen = order[np.linspace(0, len(order) - 1, k).round().astype(int)]
-        cases += [{"index": int(i), "outcome": name, "label": int(y[i]), "prob": float(p[i])} for i in chosen]
-    return cases
+        c.reset(n)
+        tau = c.act(obs).reshape(TT.shape)
+        out[name] = tau.tolist()
+        # effective (secant) gains around quiet stance: 24 % of the sway limit and 0.25 CartPole
+        # units of sway velocity (large enough to see the response of discrete DQN policies)
+        e, ev = 0.05, 0.25
+        pts = np.array([[0, 0], [e, 0], [0, ev]])
+        xc, vc = phys(pts[:, 0], pts[:, 1])
+        o0 = {"cp_full": np.stack([np.zeros(3), np.zeros(3), pts[:, 0], pts[:, 1]], axis=1),
+              "x_com": xc, "v_com": vc, "x_ref": np.full(3, xr), "cmd_prev": np.zeros(3)}
+        c2 = load_controller(name, big.iloc[:3].reset_index(drop=True))
+        c2.reset(3)
+        t = c2.act(o0)
+        out[f"{name}_gain_theta"] = float((t[1] - t[0]) / e)
+        out[f"{name}_gain_thetadot"] = float((t[2] - t[0]) / ev)
+        out[f"{name}_sign_agreement_pd"] = None
+    if "pd" in out:
+        pdm = np.sign(np.array(out["pd"]))
+        for name in ("gravity", "dqn2_zeroshot", "dqn5_finetune_s42", "dqn5_scratch_s42", "ppo_scratch_s42"):
+            if name in out:
+                out[f"{name}_sign_agreement_pd"] = float(np.mean(np.sign(np.array(out[name])) == pdm))
+    out["patient"] = one[["pid", "h", "x_ref", "x_heel", "x_toe"]].to_dict("records")[0]
+    return out
+
+
+def main() -> None:
+    """Command-line entry point."""
+    R = {"predictor": explain_predictor(), "controllers": explain_controllers()}
+    OUT_JSON.write_text(json.dumps(R, indent=1, default=float))
+    p = R["predictor"]
+    print("channel share (pos):", np.round(p["channel_share_pos"], 3))
+    print("recent share:", round(p["recent_share_pos"], 3), "| deletion top vs random:",
+          round(p["deletion_drop_top"], 3), round(p["deletion_drop_random"], 3),
+          "| randomisation rho:", round(p["randomisation_spearman"], 3),
+          "| spearman risk vs XcoM (pre-fall windows):", round(p["spearman_pos_vs_xcom"], 3),
+          "| top-2% overlap:", round(p["top2_overlap_xcom"], 3), "| FP near a fall:", round(p["fp_near_fall_share"], 3))
+    print(f"saved {OUT_JSON}")
+
+
+if __name__ == "__main__":
+    main()

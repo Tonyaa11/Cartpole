@@ -1,0 +1,10 @@
+{
+  "name": "heur_velocity",
+  "kind": "|sway velocity| threshold (Wu, 2000)",
+  "thr_f1": 0.5884185354095638,
+  "thr_sens90": 0.13209807872772217,
+  "val": {
+    "auroc": 0.8932830768788066,
+    "auprc": 0.13914972437511325
+  }
+}

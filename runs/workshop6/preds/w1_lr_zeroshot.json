@@ -1,0 +1,12 @@
+{
+  "name": "w1_lr_zeroshot",
+  "kind": "W1 Logistic Regression (zeroshot)",
+  "thr_f1": 0.9077950156820085,
+  "thr_sens90": 0.028595497906943646,
+  "val": {
+    "auroc": 0.9311115292201,
+    "auprc": 0.4190114565387569
+  },
+  "train_time_s": 0.28664398193359375,
+  "n_train": 24782
+}

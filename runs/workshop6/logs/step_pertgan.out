@@ -1,0 +1,12 @@
+/home/claude/work/Cartpole/src/w6/adversarial.py:285: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  print(f"  [pert gan] step {step} critic {float(loss_c):.3f} ({time.time() - t0:.0f}s)", flush=True)
+  [pert gan] step 250 critic 1.935 (16s)
+  [pert gan] step 500 critic 1.061 (33s)
+  [pert gan] step 750 critic 0.994 (48s)
+  [pert gan] step 1000 critic 0.980 (64s)
+  [pert gan] step 1250 critic 0.997 (79s)
+  [pert gan] step 1500 critic 0.977 (95s)
+  [pert gan] step 1750 critic 0.945 (110s)
+  [pert gan] step 2000 critic 0.962 (125s)
+{'g_steps': 2000, 'copied_layers': 21, 'train_time_s': 125.29163718223572, 'critic_real_p10': -0.335489422082901}

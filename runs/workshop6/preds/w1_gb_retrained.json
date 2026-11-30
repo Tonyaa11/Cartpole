@@ -1,0 +1,12 @@
+{
+  "name": "w1_gb_retrained",
+  "kind": "W1 Gradient Boosting (retrained)",
+  "thr_f1": 0.9704059519503627,
+  "thr_sens90": 0.9413246247397101,
+  "val": {
+    "auroc": 0.9968647175163441,
+    "auprc": 0.9110523532067202
+  },
+  "train_time_s": 2.7574715614318848,
+  "n_train": 136246
+}

@@ -1,0 +1,12 @@
+{
+  "name": "w4_vae_finetune",
+  "kind": "W4 beta-VAE recon + KL (w4 init, normal rows)",
+  "thr_f1": 5.810444236238669,
+  "thr_sens90": 2.2848167419433594,
+  "val": {
+    "auroc": 0.9554026865470113,
+    "auprc": 0.3772141500879337
+  },
+  "train_time_s": 5.7574357986450195,
+  "n_train": 123994
+}

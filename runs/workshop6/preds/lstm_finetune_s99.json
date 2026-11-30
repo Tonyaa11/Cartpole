@@ -1,0 +1,22 @@
+{
+  "name": "lstm_finetune_s99",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 99
+  },
+  "thr_f1": 0.9748380728782629,
+  "thr_sens90": 0.9505982995033264,
+  "val": {
+    "auroc": 0.9956311171958268,
+    "auprc": 0.9250828532471135
+  },
+  "train_time_s": 116.59112071990967,
+  "best_epoch": 8,
+  "n_train": 136246,
+  "pos_weight": 18.055384615384614,
+  "params": 53569
+}

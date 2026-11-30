@@ -1,0 +1,22 @@
+{
+  "name": "lstm_finetune_s42",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 42
+  },
+  "thr_f1": 0.9827505559586364,
+  "thr_sens90": 0.9621384739875793,
+  "val": {
+    "auroc": 0.9973278209352335,
+    "auprc": 0.930833540371572
+  },
+  "train_time_s": 111.5469388961792,
+  "best_epoch": 8,
+  "n_train": 136246,
+  "pos_weight": 18.055384615384614,
+  "params": 53569
+}

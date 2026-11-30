@@ -1,377 +1,315 @@
 """
-evaluate_medical.py - Comprehensive clinical evaluation of every Workshop 6 model.
+evaluate_medical.py - Comprehensive clinical evaluation of the W6 medical robotics models.
 
-Machine Learning - Workshop 6 (Medical Domain Adaptation & Clinical Integration)
+Machine Learning - Workshop 6 (Medical Robotics Control Adaptation, Team 5)
 
-Inputs: the prediction files ``runs/workshop6/preds/<run>.npz`` written by
-``transfer.py`` (validation and test probabilities of every run) and the
-checkpoints in ``checkpoints/workshop6/``.
-
-Protocol
---------
-1. Model selection on VALIDATION only: the design (W4 autoencoder pre-training
-   vs. training from scratch) with the higher mean validation AUC over the
-   three seeds is chosen, then its seed with the highest validation AUC; it is
-   copied to ``checkpoints/workshop6/medical_best.pt``.
-2. Operating points from validation (``medical_metrics.choose_thresholds``).
-3. Test metrics for every run; the selected model also gets 95 % bootstrap
-   intervals, a threshold sweep, prevalence-adjusted PPV / NPV, calibration
-   (with and without temperature scaling fitted on validation) and a decision
-   curve.
-4. Hidden-stratification audit: exposure and contrast terciles and four
-   clusters of the model's own feature space (k-means fitted on train).
-5. Explanations of the selected model (``interpretability.py``): Grad-CAM for
-   the whole test set, 15 reviewed cases, occlusion maps, deletion curves and
-   the randomisation sanity check.
-6. Five concrete failure cases, one per failure mode.
-
-Output: ``runs/workshop6/medical_results.json`` and
-``runs/workshop6/explanations/*.npz`` (used by ``make_report_w6.py``).
+What is evaluated (TEST cohort only, 100 virtual patients never used for
+training, model selection or threshold choice)
+--------------------------------------------------------------------------
+1. Fall-warning models (``runs/workshop6/preds``): AUROC / AUPRC; sensitivity,
+   specificity, PPV, NPV and F1 at two validation-chosen operating points (F1
+   optimum and "safety-first" sensitivity >= 0.90); event-level fall
+   sensitivity, useful warnings (>= 200 ms), lead time and false alarms per
+   hour; calibration (ECE, Brier); threshold sweep and decision curve of the
+   main model; patient-level bootstrap confidence intervals.
+2. Fairness: the same metrics per subgroup (sex, age group, impairment, sensor
+   grade, body-mass tertile).
+3. Balance-assist controllers: 6 trials per patient with IDENTICAL
+   perturbations for every controller (common random numbers). Outcomes:
+   fall rate, falls per 100 perturbations, RMS sway, assist torque,
+   assist-on time, saturation and torque rate, overall and per subgroup.
+   Paired patient-level bootstrap of the difference against the tuned PD.
+4. Failure-mode statistics used by the deployment assessment.
 
 Usage
 -----
-    python src/w6/evaluate_medical.py
+    python src/w6/evaluate_medical.py              # everything
+    python src/w6/evaluate_medical.py --part predictors
+    python src/w6/evaluate_medical.py --part controllers
 """
 
 from __future__ import annotations
 
+import argparse
 import json
-import shutil
 import sys
+import time
 from pathlib import Path
+from typing import Dict, List
 
 import numpy as np
-import torch
-from scipy.optimize import minimize_scalar
-from sklearn.cluster import KMeans
-from sklearn.metrics import average_precision_score, roc_auc_score
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from w6.interpretability import (border_fraction, deletion_auc, gradcam, occlusion,  # noqa: E402
-                                 randomisation_check, select_cases)
-from w6.medical_metrics import (OPERATING_POINTS, choose_thresholds, confusion_metrics, ece,  # noqa: E402
-                                full_report, net_benefit, ppv_npv_at_prevalence, reliability_curve,
-                                threshold_sweep)
-from w6.medical_preprocessing import CKPT_DIR, RUNS_DIR, load_medical, quality_strata  # noqa: E402
-from w6.models import PneumoCNN  # noqa: E402
+from w1.dataset import ROOT_DIR  # noqa: E402
+from w6.balance_env import DIFFICULTY, mass_tertile  # noqa: E402
+from w6.medical_metrics import (auc_metrics, calibration, confusion_at, control_summary,  # noqa: E402
+                                event_metrics, net_benefit, threshold_sweep)
+from w6.medical_preprocessing import (load_cohort, load_split, load_trials, run_trials,  # noqa: E402
+                                      usable_rows)
 
+RUNS_DIR = ROOT_DIR / "runs" / "workshop6"
 PRED_DIR = RUNS_DIR / "preds"
-EXPL_DIR = RUNS_DIR / "explanations"
-SEEDS = (42, 7, 99)
-
-# Published PneumoniaMNIST benchmarks (Yang et al., 2023, Sci. Data 10:41, Table 3;
-# same 624 test images) and the original study on the full-resolution images.
-PUBLISHED = [
-    {"method": "ResNet-18 (28 px)", "auc": 0.944, "acc": 0.854, "source": "MedMNIST v2"},
-    {"method": "ResNet-18 (224 px)", "auc": 0.956, "acc": 0.864, "source": "MedMNIST v2"},
-    {"method": "ResNet-50 (28 px)", "auc": 0.948, "acc": 0.854, "source": "MedMNIST v2"},
-    {"method": "ResNet-50 (224 px)", "auc": 0.962, "acc": 0.884, "source": "MedMNIST v2"},
-    {"method": "auto-sklearn", "auc": 0.942, "acc": 0.855, "source": "MedMNIST v2"},
-    {"method": "AutoKeras", "auc": 0.947, "acc": 0.878, "source": "MedMNIST v2"},
-    {"method": "Google AutoML Vision", "auc": 0.991, "acc": 0.946, "source": "MedMNIST v2"},
-    {"method": "InceptionV3, ImageNet transfer (full res.)", "auc": None, "acc": 0.928, "source": "Kermany et al. 2018"},
-]
+OUT_JSON = RUNS_DIR / "medical_results.json"
+MAIN = "lstm_finetune_s42"
+SUBGROUPS = ("sex", "age_group", "impairment", "device", "mass_group")
+CONTROLLERS = ["none", "gravity", "pd", "dqn2_zeroshot", "dqn2_finetune_s42", "dqn2_scratch_s42",
+               "dqn5_finetune_s42", "dqn5_finetune_s7", "dqn5_finetune_s99",
+               "dqn5_scratch_s42", "dqn5_scratch_s7", "dqn5_scratch_s99", "dqn5_frozen1_s42",
+               "ppo_scratch_s42", "ppo_scratch_s7", "ppo_scratch_s99", "risk_gated_pd"]
+TEST_TRIALS = 6
 
 
-def load_runs() -> dict:
-    """Every prediction file with its metadata."""
-    runs = {}
+def clean(o):
+    """Make an object JSON-serialisable (NumPy scalars / NaN -> None)."""
+    if isinstance(o, dict):
+        return {k: clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [clean(v) for v in o]
+    if isinstance(o, (np.floating, float)):
+        return None if not np.isfinite(o) else float(o)
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, np.ndarray):
+        return clean(o.tolist())
+    return o
+
+
+def cohort_with_groups() -> pd.DataFrame:
+    """Cohort table plus the body-mass tertile (edges from the TRAIN cohort)."""
+    coh = load_cohort()
+    edges = tuple(np.quantile(coh.loc[coh.split == "train", "mass"], [1 / 3, 2 / 3]))
+    coh["mass_group"] = mass_tertile(coh, edges)
+    return coh
+
+
+# --------------------------------------------------------------------------- #
+# 1-2. Fall-warning models
+# --------------------------------------------------------------------------- #
+def load_preds() -> Dict[str, dict]:
+    """All stored predictions with their metadata."""
+    out = {}
     for f in sorted(PRED_DIR.glob("*.npz")):
         d = np.load(f)
-        runs[f.stem] = {"meta": json.loads(f.with_suffix(".json").read_text()),
-                        **{k: d[k] for k in d.files}}
-    return runs
-
-
-def summarise(r: dict) -> dict:
-    """Test metrics of one run at the four validation-chosen operating points."""
-    thr = choose_thresholds(r["y_val"], r["p_val"])
-    yt, pt = r["y_test"], r["p_test"]
-    out = {"val_auc": float(roc_auc_score(r["y_val"], r["p_val"])), "test_auc": float(roc_auc_score(yt, pt)),
-           "test_pr_auc": float(average_precision_score(yt, pt)), "ece": ece(yt, pt),
-           "brier": float(np.mean((pt - yt) ** 2)), "thresholds": thr}
-    for k in OPERATING_POINTS:
-        out[k] = confusion_metrics(yt, pt, thr[k])
+        out[f.stem] = dict(p_val=d["p_val"], p_test=d["p_test"],
+                           meta=json.loads(f.with_suffix(".json").read_text()))
     return out
 
 
-def temperature_scale(p_val: np.ndarray, y_val: np.ndarray, p_test: np.ndarray):
-    """Temperature scaling (Guo et al., 2017) fitted on validation.
+def evaluate_predictors() -> dict:
+    """Test-set clinical metrics of every fall-warning model.
 
     Returns:
-        Tuple[float, np.ndarray]: temperature and recalibrated test probabilities.
+        dict: Per model metrics, main-model sweeps, subgroup table, seeds summary.
     """
-    logit = lambda p: np.log(np.clip(p, 1e-7, 1 - 1e-7) / np.clip(1 - p, 1e-7, 1))  # noqa: E731
-    zv, zt = logit(p_val), logit(p_test)
-    nll = lambda T: -np.mean(y_val * np.log(1 / (1 + np.exp(-zv / T)) + 1e-12)  # noqa: E731
-                             + (1 - y_val) * np.log(1 - 1 / (1 + np.exp(-zv / T)) + 1e-12))
-    T = float(minimize_scalar(nll, bounds=(0.05, 20), method="bounded").x)
-    return T, 1 / (1 + np.exp(-zt / T))
+    test = load_split("test")
+    rows = usable_rows(test)
+    y = test["label"][rows]
+    ep, t_idx, pid = test["episode"][rows], test["t_idx"][rows], test["pid"][rows]
+    tri = load_trials()
+    tri = tri[tri.split == "test"]
+    fell = dict(zip(tri.episode, tri.fell))
+    n_steps = dict(zip(tri.episode, tri.n_steps))
+    coh = cohort_with_groups().set_index("pid")
+    P = load_preds()
+    res: Dict[str, dict] = {}
+    for name, d in P.items():
+        p, meta = d["p_test"], d["meta"]
+        r = dict(meta=meta, **auc_metrics(y, p))
+        for op in ("thr_f1", "thr_sens90"):
+            thr = meta[op]
+            r[op] = confusion_at(y, p, thr)
+            r[op].update(event_metrics(p, ep, t_idx, fell, n_steps, thr))
+        if name.startswith("lstm") or name.startswith("w1_"):
+            cal = calibration(y, p)
+            r["ece"], r["brier"] = cal["ece"], cal["brier"]
+        res[name] = r
+        print(f"  {name:32s} AUROC {r['auroc']:.4f} AUPRC {r['auprc']:.4f} "
+              f"sens {r['thr_f1']['sensitivity']:.3f} spec {r['thr_f1']['specificity']:.4f} "
+              f"PPV {r['thr_f1']['ppv']:.3f} | falls warned {r['thr_f1']['fall_sensitivity']:.3f} "
+              f"lead {r['thr_f1']['lead_median_s']:.2f}s FA/h {r['thr_f1']['false_alarms_per_hour']:.1f}")
+
+    # ---- seeds summary --------------------------------------------------------
+    seeds = {}
+    for fam in ("lstm_finetune", "lstm_scratch"):
+        names = [n for n in res if n.startswith(fam + "_s")]
+        if names:
+            seeds[fam] = {k: (float(np.mean([res[n][k] for n in names])), float(np.std([res[n][k] for n in names])))
+                          for k in ("auroc", "auprc")}
+            for k in ("sensitivity", "specificity", "ppv", "fall_sensitivity", "useful_sensitivity",
+                      "lead_median_s", "false_alarms_per_hour"):
+                v = [res[n]["thr_f1"][k] for n in names]
+                seeds[fam][k] = (float(np.mean(v)), float(np.std(v)))
+            seeds[fam]["runs"] = names
+
+    # ---- main model: sweeps, calibration, decision curve, bootstrap -----------
+    main = {}
+    if MAIN in P:
+        p = P[MAIN]["p_test"]
+        thr_grid = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99]
+        sweep = threshold_sweep(y, p, thr_grid)
+        for s in sweep:
+            s.update(event_metrics(p, ep, t_idx, fell, n_steps, s["threshold"]))
+        main["sweep"] = sweep
+        main["calibration"] = calibration(y, p)
+        main["decision_curve"] = net_benefit(y, p, np.linspace(0.01, 0.6, 30))
+        # decision curve of the recalibrated (Platt on validation) probabilities
+        from sklearn.linear_model import LogisticRegression
+        pv, yv = P[MAIN]["p_val"], load_split("val")["label"][usable_rows(load_split("val"))]
+        lg = lambda q: np.log(np.clip(q, 1e-6, 1 - 1e-6) / (1 - np.clip(q, 1e-6, 1 - 1e-6)))  # noqa: E731
+        platt = LogisticRegression().fit(lg(pv)[:, None], yv)
+        pc = platt.predict_proba(lg(p)[:, None])[:, 1]
+        main["calibration_platt"] = calibration(y, pc)
+        main["decision_curve_platt"] = net_benefit(y, pc, np.linspace(0.01, 0.6, 30))
+        # patient-level bootstrap of AUPRC / sensitivity for key models
+        rng = np.random.RandomState(0)
+        pids = np.unique(pid)
+        idx_by_pid = {q: np.flatnonzero(pid == q) for q in pids}
+        boot = {}
+        for name in [MAIN, "lstm_scratch_s42", "lstm_zeroshot", "w1_rf_retrained", "heur_xcom"]:
+            if name not in P:
+                continue
+            vals = []
+            for _ in range(200):
+                sel = np.concatenate([idx_by_pid[q] for q in rng.choice(pids, len(pids))])
+                vals.append(auc_metrics(y[sel], P[name]["p_test"][sel])["auprc"])
+            boot[name] = (float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5)))
+        main["bootstrap_auprc"] = boot
+
+    # ---- subgroups (main model at its F1 threshold) ---------------------------
+    sub: List[dict] = []
+    if MAIN in P:
+        p, thr = P[MAIN]["p_test"], P[MAIN]["meta"]["thr_f1"]
+        for g in SUBGROUPS:
+            vals = coh.loc[pid, g].to_numpy()
+            for level in sorted(np.unique(vals)):
+                m = vals == level
+                e = event_metrics(p[m], ep[m], t_idx[m], fell, n_steps, thr)
+                c = confusion_at(y[m], p[m], thr)
+                sub.append(dict(group=g, level=str(level), patients=int(len(np.unique(pid[m]))),
+                                prevalence=float(y[m].mean()), **auc_metrics(y[m], p[m]),
+                                sensitivity=c["sensitivity"], specificity=c["specificity"], ppv=c["ppv"],
+                                npv=c["npv"], fall_sensitivity=e["fall_sensitivity"],
+                                useful_sensitivity=e["useful_sensitivity"], lead_median_s=e["lead_median_s"],
+                                false_alarms_per_hour=e["false_alarms_per_hour"], n_falls=e["n_falls"]))
+
+    # ---- failure-mode statistics of the main model ----------------------------
+    fm = {}
+    if MAIN in P:
+        p, thr = P[MAIN]["p_test"], P[MAIN]["meta"]["thr_f1"]
+        alarm = p >= thr
+        miss = test["missing"][rows]
+        neg = y == 0
+        fm["fp_rate_dropout"] = float(alarm[neg & (miss > 0)].mean())
+        fm["fp_rate_clean"] = float(alarm[neg & (miss == 0)].mean())
+        side = dict(zip(tri.episode, tri.fall_side))
+        diffs = dict(zip(tri.episode, tri.difficulty))
+        per_fall = []
+        for e_id in np.unique(ep[y == 1]):
+            m = ep == e_id
+            em = event_metrics(p[m], ep[m], t_idx[m], fell, n_steps, thr)
+            per_fall.append(dict(episode=int(e_id), side=int(side[e_id]), difficulty=diffs[e_id],
+                                 warned=em["fall_sensitivity"] > 0, lead=em["lead_median_s"],
+                                 pid=int(e_id // 100)))
+        pf = pd.DataFrame(per_fall)
+        for s, lab in ((1, "forward"), (-1, "backward")):
+            q = pf[pf.side == s]
+            fm[f"{lab}_falls"] = int(len(q))
+            fm[f"{lab}_warned"] = float(q.warned.mean()) if len(q) else None
+            fm[f"{lab}_lead_median"] = float(q.lead.median()) if len(q) else None
+        for dlev in DIFFICULTY:
+            q = pf[pf.difficulty == dlev]
+            fm[f"lead_median_{dlev}"] = float(q.lead.median()) if len(q) else None
+        fm["missed_examples"] = pf[~pf.warned].head(5).to_dict("records")
+        fm["short_lead_share"] = float(np.mean(pf.lead.fillna(0) < 0.2))
+        pf.to_csv(RUNS_DIR / "per_fall_main.csv", index=False)
+        # action-channel shortcut: risk when the assist torque is saturated
+        cmd = np.abs(test["cmd"][rows])
+        fm["alarm_rate_high_assist_safe"] = float(alarm[neg & (cmd > 20)].mean()) if np.any(neg & (cmd > 20)) else None
+        fm["alarm_rate_low_assist_safe"] = float(alarm[neg & (cmd <= 20)].mean())
+    return dict(models=res, seeds=seeds, main=main, subgroups=sub, failure_modes=fm)
 
 
-def group_stats(runs: dict, prefix: str) -> dict:
-    """Mean / std over the three seeds of a design (e.g. ``cnn_ae_r64``)."""
-    rs = [summarise(runs[f"{prefix}_s{s}"]) for s in SEEDS if f"{prefix}_s{s}" in runs]
-    if not rs:
-        return {}
-    keys = {"val_auc": lambda r: r["val_auc"], "test_auc": lambda r: r["test_auc"],
-            "test_pr_auc": lambda r: r["test_pr_auc"], "ece": lambda r: r["ece"],
-            "sens_youden": lambda r: r["youden"]["sensitivity"], "spec_youden": lambda r: r["youden"]["specificity"],
-            "sens_screen": lambda r: r["screening"]["sensitivity"], "spec_screen": lambda r: r["screening"]["specificity"],
-            "acc_default": lambda r: r["default"]["accuracy"]}
-    return {"n_seeds": len(rs), **{f"{k}_mean": float(np.mean([f(r) for r in rs])) for k, f in keys.items()},
-            **{f"{k}_std": float(np.std([f(r) for r in rs])) for k, f in keys.items()}}
+# --------------------------------------------------------------------------- #
+# 3. Controllers
+# --------------------------------------------------------------------------- #
+def evaluate_controllers() -> dict:
+    """Closed-loop evaluation of every available controller on the test cohort.
 
-
-def load_model(name: str) -> PneumoCNN:
-    """Load a PneumoCNN checkpoint in eval mode."""
-    m = PneumoCNN()
-    m.load_state_dict(torch.load(CKPT_DIR / f"{name}.pt", map_location="cpu", weights_only=False)["model_state"])
-    return m.eval()
-
-
-@torch.no_grad()
-def features(model: PneumoCNN, X: torch.Tensor) -> np.ndarray:
-    """Pooled 128-D features (for the latent strata)."""
-    return np.concatenate([model.features(X[i:i + 256]).numpy() for i in range(0, len(X), 256)])
-
-
-def strata_metrics(y, p, thr, groups: np.ndarray, names) -> list:
-    """AUC, sensitivity and specificity inside each stratum."""
-    out = []
-    for g, name in enumerate(names):
-        m = groups == g
-        if m.sum() < 10:
+    Returns:
+        dict: Summary per controller, per-subgroup fall rates, paired
+        differences vs PD and example trajectories.
+    """
+    from w6.controllers import CKPT_DIR, load_controller
+    coh = cohort_with_groups()
+    test = coh[coh.split == "test"].reset_index(drop=True)
+    out, per_patient = {}, {}
+    for name in CONTROLLERS:
+        if (name.startswith(("dqn2_f", "dqn2_s", "dqn5", "ppo"))
+                and not (CKPT_DIR / f"ctrl_{name}.pt").exists()):
             continue
-        cm = confusion_metrics(y[m], p[m], thr)
-        auc = float(roc_auc_score(y[m], p[m])) if 0 < y[m].mean() < 1 else float("nan")
-        out.append({"stratum": name, "n": int(m.sum()), "prevalence": float(y[m].mean()), "auc": auc,
-                    "sensitivity": cm["sensitivity"], "specificity": cm["specificity"],
-                    "ppv": cm["ppv"], "npv": cm["npv"]})
-    return out
-
-
-def failure_cases(y, p, thr, border, strata, cams_ok) -> list:
-    """One concrete test case per failure mode (deterministic rules)."""
-    err = np.flatnonzero((p >= thr) != (y == 1))
-    used, out = set(), []
-
-    def take(mode, desc, cand, key):
-        cand = [i for i in cand if i not in used]
-        if cand:
-            i = int(max(cand, key=key))
-            used.add(i)
-            out.append({"mode": mode, "description": desc, "index": i, "label": int(y[i]), "prob": float(p[i]),
-                        "border_fraction": float(border[i]), "exposure_tercile": int(strata["exposure"][i]),
-                        "contrast_tercile": int(strata["contrast"][i])})
-    fn = [i for i in err if y[i] == 1]
-    fp = [i for i in err if y[i] == 0]
-    take("confident miss", "pneumonia called normal with high confidence", fn, lambda i: -p[i])
-    take("confident false alarm", "normal radiograph called pneumonia with high confidence", fp, lambda i: p[i])
-    take("non-anatomical attention", "error whose Grad-CAM mass lies mostly outside the thorax (border band)",
-         list(err), lambda i: border[i])
-    take("acquisition quality", "error on a low-contrast radiograph (lowest contrast tercile)",
-         [i for i in err if strata["contrast"][i] == 0], lambda i: abs(p[i] - thr))
-    take("borderline decision", "error closest to the decision threshold (uncertain case)", list(err),
-         lambda i: -abs(p[i] - thr))
-    return out
-
-
-def local_recalibration(y: np.ndarray, p: np.ndarray, reps: int = 100, seed: int = 0) -> dict:
-    """Simulated LOCAL re-validation at the deployment site.
-
-    The validation split comes from the same pool as the training images, while
-    the test split was collected separately; thresholds and temperature chosen
-    on validation may therefore not hold on test. Here the test set plays the
-    role of a new site: it is split in two stratified halves, the operating
-    points and the temperature are chosen on one half (the "local calibration
-    set") and evaluated on the other, in both directions and over ``reps``
-    random splits.
-
-    Args:
-        y (np.ndarray): Test labels.
-        p (np.ndarray): Test probabilities.
-        reps (int): Random splits.
-        seed (int): Seed of the splits.
-
-    Returns:
-        dict: Mean and 95 % range of the metrics on the held-out halves, per
-        operating point, and the ECE before / after local temperature scaling.
-    """
-    rng = np.random.default_rng(seed)
-    pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
-    rec = {op: [] for op in ("youden", "screening", "confirmatory")}
-    ece_b, ece_a, temps = [], [], []
-    for _ in range(reps):
-        a = np.r_[rng.choice(pos, len(pos) // 2, replace=False), rng.choice(neg, len(neg) // 2, replace=False)]
-        b = np.setdiff1d(np.arange(len(y)), a)
-        for cal, ev in ((a, b), (b, a)):
-            thr = choose_thresholds(y[cal], p[cal])
-            for op in rec:
-                rec[op].append(confusion_metrics(y[ev], p[ev], thr[op]))
-            T, p_ev = temperature_scale(p[cal], y[cal], p[ev])
-            temps.append(T)
-            ece_b.append(ece(y[ev], p[ev]))
-            ece_a.append(ece(y[ev], p_ev))
-    summ = lambda v: {"mean": float(np.mean(v)), "lo": float(np.percentile(v, 2.5)),  # noqa: E731
-                      "hi": float(np.percentile(v, 97.5))}
-    out = {op: {k: summ([m[k] for m in ms]) for k in ("threshold", "sensitivity", "specificity", "ppv", "npv",
-                                                          "accuracy")} for op, ms in rec.items()}
-    out.update({"ece_before": summ(ece_b), "ece_after": summ(ece_a), "temperature": summ(temps), "reps": reps})
-    return out
-
-
-@torch.no_grad()
-def gan_quality(model: PneumoCNN, data, thr: float, n: int = 600) -> dict:
-    """How realistic are the synthetic normal X-rays of ``transfer.py --step gan``?
-
-    * Frechet distance in the selected classifier's 128-D feature space (FID
-      analogue, as in Workshop 5) between synthetic normals and the real
-      normal TEST images, next to the real-train vs real-test floor;
-    * share of synthetic images the classifier calls normal (a usable
-      synthetic normal should look normal to the model);
-    * mean intensity and contrast of the synthetic images versus real normals.
-
-    Args:
-        model (PneumoCNN): Selected classifier.
-        data (MedicalData): 64 px data.
-        thr (float): Youden threshold of the selected model.
-        n (int): Synthetic images drawn.
-
-    Returns:
-        dict: Quality summary.
-    """
-    from w5.w5_common import frechet_distance
-    from w6.transfer import synthetic_normals
-    syn = synthetic_normals(data, n)
-    real_te = data.X["test"][data.y["test"] == 0]
-    real_tr = data.X["train"][data.y["train"] == 0][:n]
-    f_syn, f_te, f_tr = features(model, syn), features(model, real_te), features(model, real_tr)
-    p_syn = torch.cat([torch.sigmoid(model(syn[i:i + 256])) for i in range(0, len(syn), 256)]).numpy()
-    disp = lambda x: (x * data.std + data.mean).clamp(0, 1).numpy()  # noqa: E731
-    return {"n": int(n), "fd_synthetic_vs_test_normal": frechet_distance(f_syn, f_te),
-            "fd_train_vs_test_normal": frechet_distance(f_tr, f_te),
-            "share_called_normal": float(np.mean(p_syn < thr)), "mean_p_pneumonia": float(p_syn.mean()),
-            "share_below_half": float(np.mean(p_syn < 0.5)), "median_p_pneumonia": float(np.median(p_syn)),
-            "intensity_mean_syn": float(disp(syn).mean()), "intensity_mean_real": float(disp(real_tr).mean()),
-            "contrast_syn": float(disp(syn).reshape(n, -1).std(1).mean()),
-            "contrast_real": float(disp(real_tr).reshape(len(real_tr), -1).std(1).mean())}
+        t0 = time.time()
+        parts = []
+        for tr in range(TEST_TRIALS):
+            diff = np.array(list(DIFFICULTY))[(np.arange(len(test)) + tr) % 3]
+            ctrl = load_controller(name, test)
+            parts.append(run_trials(test, ctrl, seed=50_000 + tr, difficulty=diff, record=False))
+        res = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+        s = control_summary(res)
+        fell = res["fell"].reshape(TEST_TRIALS, -1)
+        per_patient[name] = fell.mean(0)
+        groups = {}
+        for g in ("sex", "age_group", "impairment", "mass_group", "device"):
+            groups[g] = {str(lv): float(fell[:, (test[g] == lv).to_numpy()].mean()) for lv in sorted(test[g].unique())}
+        # fall rate per difficulty level
+        diff_all = np.concatenate([np.array(list(DIFFICULTY))[(np.arange(len(test)) + tr) % 3]
+                                   for tr in range(TEST_TRIALS)])
+        s["fall_rate_by_difficulty"] = {d: float(res["fell"][diff_all == d].mean()) for d in DIFFICULTY}
+        # torque usage of heavy vs light patients
+        mg = np.tile(test["mass_group"].to_numpy(), TEST_TRIALS)
+        s["sat_by_mass"] = {lv: float(res["sat_frac"][mg == lv].mean()) for lv in ("light", "medium", "heavy")}
+        out[name] = dict(summary=s, subgroups=groups, time_s=time.time() - t0)
+        print(f"  {name:22s} falls {s['fall_rate']:.3f} sway {s['rms_sway_deg']:.2f} deg "
+              f"|tau| {s['mean_abs_torque']:.1f} on {s['assist_on_share']:.2f} "
+              f"rate {s['rms_torque_rate']:.0f} ({time.time() - t0:.0f}s)", flush=True)
+    # ---- paired bootstrap vs PD -------------------------------------------------
+    rng = np.random.RandomState(0)
+    paired = {}
+    if "pd" in per_patient:
+        n = len(test)
+        for name, v in per_patient.items():
+            diff = v - per_patient["pd"]
+            boots = [diff[rng.randint(0, n, n)].mean() for _ in range(2000)]
+            paired[name] = dict(mean=float(diff.mean()), lo=float(np.percentile(boots, 2.5)),
+                                hi=float(np.percentile(boots, 97.5)))
+    # ---- example trajectories (two test patients) --------------------------------
+    ex_ids = [int(test.index[(test.impairment == "delay") & (test.severity > 0.6)][0]),
+              int(test.index[(test.impairment == "weakness") & (test.mass_group == "heavy")][0])]
+    ex = test.iloc[ex_ids].reset_index(drop=True)
+    traj = {}
+    for name in ("none", "pd", "dqn2_zeroshot", "dqn5_finetune_s42", "ppo_scratch_s42", "risk_gated_pd"):
+        if name not in out:
+            continue
+        r = run_trials(ex, load_controller(name, ex), seed=50_002, difficulty=np.array(["high", "high"]))
+        traj[name] = dict(theta=r["theta"].tolist(), cmd=r["cmd"].tolist(), accel=r["accel"].tolist(),
+                          fell=r["fell"].tolist(), n_steps=r["n_steps"].tolist())
+    traj["patients"] = ex[["pid", "sex", "age", "impairment", "severity", "mass", "height"]].to_dict("records")
+    return dict(controllers=out, paired_vs_pd=paired, trajectories=traj,
+                per_patient={k: v.tolist() for k, v in per_patient.items()})
 
 
 def main() -> None:
-    """Run the full evaluation and save ``medical_results.json``."""
-    torch.set_num_threads(2)
-    runs = load_runs()
-    print(f"{len(runs)} prediction files")
-    results = {"runs": {k: {"meta": v["meta"], **summarise(v)} for k, v in runs.items()}}
-
-    # ---- 1. selection (validation only) ------------------------------------
-    designs = {d: group_stats(runs, d) for d in ("cnn_ae_r64", "cnn_scratch_r64")}
-    results["designs"] = designs
-    best_design = max((d for d in designs if designs[d]), key=lambda d: designs[d]["val_auc_mean"])
-    cands = [f"{best_design}_s{s}" for s in SEEDS if f"{best_design}_s{s}" in runs]
-    selected = max(cands, key=lambda k: results["runs"][k]["val_auc"])
-    shutil.copyfile(CKPT_DIR / f"{selected}.pt", CKPT_DIR / "medical_best.pt")
-    results["selected"] = {"run": selected, "design": best_design}
-    print(f"selected design {best_design} -> {selected} (val AUC {results['runs'][selected]['val_auc']:.4f})")
-
-    # ---- 2-3. clinical report of the selected model -------------------------
-    r = runs[selected]
-    yv, pv, yt, pt = r["y_val"], r["p_val"], r["y_test"].astype(int), r["p_test"]
-    thr = choose_thresholds(yv, pv)
-    rep = full_report(yt, pt, thr)
-    T, pt_cal = temperature_scale(pv, yv, pt)
-    mp, fr, cnt = reliability_curve(yt, pt)
-    mpc, frc, cntc = reliability_curve(yt, pt_cal)
-    grid = np.linspace(0.05, 0.95, 91)
-    prev = [0.05, 0.10, 0.20, 0.30, 0.50, float(yt.mean()), 0.742]
-    results["selected"].update({
-        "thresholds": thr, "report": rep, "sweep": threshold_sweep(yt, pt),
-        "temperature": T, "ece_calibrated": ece(yt, pt_cal), "brier_calibrated": float(np.mean((pt_cal - yt) ** 2)),
-        "local": local_recalibration(yt, pt),
-        "reliability": {"mean_p": mp.tolist(), "freq": fr.tolist(), "n": cnt.tolist(),
-                        "mean_p_cal": mpc.tolist(), "freq_cal": frc.tolist(), "n_cal": cntc.tolist()},
-        "decision_curve": {"pt": grid.tolist(), "model": net_benefit(yt, pt, grid).tolist(),
-                           "treat_all": net_benefit(yt, np.ones_like(pt), grid).tolist()},
-        "prevalence": {op: [{"prevalence": q, **ppv_npv_at_prevalence(rep[op]["sensitivity"],
-                                                                      rep[op]["specificity"], q)} for q in prev]
-                       for op in ("youden", "screening", "confirmatory")},
-    })
-
-    # ---- 4. hidden stratification ------------------------------------------
-    data = load_medical(64)
-    strata = quality_strata(data.raw["train"], data.raw["test"])
-    model = load_model(selected)
-    km = KMeans(n_clusters=4, n_init=10, random_state=0).fit(features(model, data.X["train"]))
-    clusters = km.predict(features(model, data.X["test"]))
-    terc = ["low", "medium", "high"]
-    results["subgroups"] = {
-        "exposure": strata_metrics(yt, pt, thr["youden"], strata["exposure"], [f"exposure {t}" for t in terc]),
-        "contrast": strata_metrics(yt, pt, thr["youden"], strata["contrast"], [f"contrast {t}" for t in terc]),
-        "latent": strata_metrics(yt, pt, thr["youden"], clusters, [f"cluster {c}" for c in range(4)]),
-        "train_cluster_prevalence": [float(data.y["train"][km.labels_ == c].float().mean()) for c in range(4)],
-    }
-
-    # ---- 5. explanations ----------------------------------------------------
-    Xt = data.X["test"]
-    cams = gradcam(model, Xt)
-    border = border_fraction(cams)
-    cases = select_cases(yt, pt, thr["youden"])
-    ci = np.array([c["index"] for c in cases])
-    occ = occlusion(model, Xt[ci])
-    rng = np.random.default_rng(0)
-    sub = np.sort(rng.choice(len(Xt), 200, replace=False))
-    dele = deletion_auc(model, Xt[sub], cams[sub])
-    dele_cases = deletion_auc(model, Xt[ci], occ)
-    rand_corr = randomisation_check(model, Xt[sub])
-    agree = [float(np.corrcoef(cams[i].ravel(), occ[k].ravel())[0, 1]) for k, i in enumerate(ci)]
-    for k, c in enumerate(cases):
-        c.update({"border_fraction": float(border[c["index"]]), "gradcam_occlusion_corr": agree[k]})
-    pred = pt >= thr["youden"]
-    results["explanations"] = {
-        "cases": cases,
-        "border_fraction_mean": {o: float(border[m].mean()) for o, m in
-                                 (("TP", pred & (yt == 1)), ("TN", ~pred & (yt == 0)),
-                                  ("FP", pred & (yt == 0)), ("FN", ~pred & (yt == 1))) if m.any()},
-        "border_fraction_all": float(border.mean()),
-        "border_band": 0.12, "border_area_share": float(1 - (1 - 2 * 0.12) ** 2),
-        "deletion_auc_gradcam": float(dele["saliency_auc"].mean()),
-        "deletion_auc_random": float(dele["random_auc"].mean()),
-        "deletion_gradcam_better_share": float(np.mean(dele["saliency_auc"] < dele["random_auc"])),
-        "deletion_curve_gradcam": dele["saliency_curve"].tolist(),
-        "deletion_curve_random": dele["random_curve"].tolist(),
-        "deletion_auc_occlusion_cases": float(dele_cases["saliency_auc"].mean()),
-        "deletion_auc_random_cases": float(dele_cases["random_auc"].mean()),
-        "randomisation_spearman_mean": float(np.nanmean(rand_corr)),
-        "randomisation_spearman": [float(v) for v in rand_corr],
-        "gradcam_occlusion_corr_mean": float(np.mean(agree)),
-    }
-    EXPL_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(EXPL_DIR / "selected_model.npz", cams=cams.astype(np.float16), occlusion_cases=occ,
-                        case_index=ci, border=border, p_test=pt, y_test=yt, clusters=clusters,
-                        exposure=strata["exposure"], contrast=strata["contrast"])
-
-    # ---- 6. failure modes ---------------------------------------------------
-    results["failures"] = failure_cases(yt, pt, thr["youden"], border, strata, cams)
-
-    # ---- 7. quality of the W5-style synthetic normal X-rays ------------------
-    if (CKPT_DIR / "xray_wgan_normal.pt").exists():
-        results["gan"] = gan_quality(model, data, thr["youden"])
-    results["published"] = PUBLISHED
-    (RUNS_DIR / "medical_results.json").write_text(json.dumps(results, indent=2))
-
-    t = rep["threshold_free"]
-    print(f"test AUC {t['auc']:.4f} [{t['auc_ci'][0]:.3f}, {t['auc_ci'][1]:.3f}] | ECE {t['ece']:.3f} "
-          f"-> {results['selected']['ece_calibrated']:.3f} after T = {T:.2f}")
-    for op in OPERATING_POINTS:
-        m = rep[op]
-        print(f"  {op:12s} thr {m['threshold']:.3f} | sens {m['sensitivity']:.3f} spec {m['specificity']:.3f} "
-              f"PPV {m['ppv']:.3f} NPV {m['npv']:.3f}")
-    e = results["explanations"]
-    print(f"Grad-CAM deletion AUC {e['deletion_auc_gradcam']:.3f} vs random {e['deletion_auc_random']:.3f} | "
-          f"randomisation rho {e['randomisation_spearman_mean']:.3f} | border share {e['border_fraction_all']:.3f} "
-          f"(area {e['border_area_share']:.3f})")
-    print(f"saved {RUNS_DIR / 'medical_results.json'}")
+    """Command-line entry point."""
+    ap = argparse.ArgumentParser(description="Workshop 6 medical evaluation")
+    ap.add_argument("--part", choices=["predictors", "controllers", "all"], default="all")
+    args = ap.parse_args()
+    R = json.loads(OUT_JSON.read_text()) if OUT_JSON.exists() else {}
+    if args.part in ("predictors", "all"):
+        R["predictors"] = evaluate_predictors()
+    if args.part in ("controllers", "all"):
+        R["controllers"] = evaluate_controllers()
+    OUT_JSON.write_text(json.dumps(clean(R), indent=1))
+    print(f"saved {OUT_JSON}")
 
 
 if __name__ == "__main__":

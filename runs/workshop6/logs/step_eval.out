@@ -1,0 +1,53 @@
+  heur_tilt                        AUROC 0.9167 AUPRC 0.5333 sens 0.500 spec 0.9950 PPV 0.566 | falls warned 1.000 lead 0.22s FA/h 52.0
+  heur_velocity                    AUROC 0.8829 AUPRC 0.1969 sens 0.266 spec 0.9880 PPV 0.225 | falls warned 0.806 lead 0.78s FA/h 249.4
+  heur_xcom                        AUROC 0.9761 AUPRC 0.5771 sens 0.692 spec 0.9938 PPV 0.593 | falls warned 1.000 lead 0.44s FA/h 149.8
+  lstm_finetune_auggeneric_s42     AUROC 0.9905 AUPRC 0.9084 sens 0.809 spec 0.9989 PPV 0.904 | falls warned 1.000 lead 0.46s FA/h 17.2
+  lstm_finetune_augnone_s42        AUROC 0.9883 AUPRC 0.9105 sens 0.792 spec 0.9989 PPV 0.906 | falls warned 0.988 lead 0.46s FA/h 7.4
+  lstm_finetune_balgan_s42         AUROC 0.9887 AUPRC 0.9110 sens 0.782 spec 0.9990 PPV 0.914 | falls warned 0.982 lead 0.44s FA/h 20.6
+  lstm_finetune_balnone_s42        AUROC 0.9876 AUPRC 0.9124 sens 0.793 spec 0.9991 PPV 0.918 | falls warned 0.988 lead 0.46s FA/h 7.4
+  lstm_finetune_p10_lr4_s42        AUROC 0.9806 AUPRC 0.7470 sens 0.716 spec 0.9964 PPV 0.726 | falls warned 0.965 lead 0.48s FA/h 53.8
+  lstm_finetune_p10_s42            AUROC 0.9794 AUPRC 0.7323 sens 0.764 spec 0.9955 PPV 0.693 | falls warned 0.982 lead 0.48s FA/h 68.1
+  lstm_finetune_p10_s7             AUROC 0.9823 AUPRC 0.8353 sens 0.706 spec 0.9986 PPV 0.869 | falls warned 0.982 lead 0.44s FA/h 32.0
+  lstm_finetune_p10_s99            AUROC 0.9805 AUPRC 0.7405 sens 0.695 spec 0.9970 PPV 0.753 | falls warned 0.971 lead 0.40s FA/h 49.2
+  lstm_finetune_raw_s42            AUROC 0.9788 AUPRC 0.7993 sens 0.760 spec 0.9958 PPV 0.706 | falls warned 0.994 lead 0.48s FA/h 86.9
+  lstm_finetune_s42                AUROC 0.9897 AUPRC 0.9118 sens 0.807 spec 0.9988 PPV 0.900 | falls warned 1.000 lead 0.46s FA/h 18.9
+  lstm_finetune_s7                 AUROC 0.9898 AUPRC 0.9180 sens 0.816 spec 0.9989 PPV 0.909 | falls warned 0.988 lead 0.46s FA/h 12.6
+  lstm_finetune_s99                AUROC 0.9884 AUPRC 0.9089 sens 0.831 spec 0.9985 PPV 0.881 | falls warned 1.000 lead 0.48s FA/h 20.6
+  lstm_frozen_s42                  AUROC 0.9820 AUPRC 0.7424 sens 0.743 spec 0.9964 PPV 0.730 | falls warned 0.982 lead 0.44s FA/h 61.8
+  lstm_scratch_p10_s42             AUROC 0.9789 AUPRC 0.7916 sens 0.801 spec 0.9952 PPV 0.685 | falls warned 1.000 lead 0.50s FA/h 73.2
+  lstm_scratch_p10_s7              AUROC 0.9804 AUPRC 0.8397 sens 0.809 spec 0.9964 PPV 0.747 | falls warned 1.000 lead 0.48s FA/h 60.1
+  lstm_scratch_p10_s99             AUROC 0.9757 AUPRC 0.8230 sens 0.777 spec 0.9971 PPV 0.779 | falls warned 1.000 lead 0.46s FA/h 56.6
+  lstm_scratch_raw_s42             AUROC 0.9776 AUPRC 0.7968 sens 0.721 spec 0.9966 PPV 0.735 | falls warned 0.988 lead 0.44s FA/h 61.2
+  lstm_scratch_s42                 AUROC 0.9879 AUPRC 0.8979 sens 0.730 spec 0.9992 PPV 0.925 | falls warned 0.988 lead 0.42s FA/h 12.6
+  lstm_scratch_s7                  AUROC 0.9896 AUPRC 0.9113 sens 0.808 spec 0.9988 PPV 0.898 | falls warned 1.000 lead 0.46s FA/h 20.0
+  lstm_scratch_s99                 AUROC 0.9864 AUPRC 0.9070 sens 0.768 spec 0.9992 PPV 0.927 | falls warned 0.982 lead 0.46s FA/h 2.9
+  lstm_zeroshot                    AUROC 0.9398 AUPRC 0.5479 sens 0.510 spec 0.9964 PPV 0.653 | falls warned 0.965 lead 0.27s FA/h 102.4
+  w1_gb_retrained                  AUROC 0.9856 AUPRC 0.8980 sens 0.814 spec 0.9981 PPV 0.848 | falls warned 1.000 lead 0.48s FA/h 89.8
+  w1_gb_zeroshot                   AUROC 0.8917 AUPRC 0.3183 sens 0.440 spec 0.9913 PPV 0.399 | falls warned 1.000 lead 0.44s FA/h 768.7
+  w1_lr_retrained                  AUROC 0.9831 AUPRC 0.6622 sens 0.844 spec 0.9917 PPV 0.573 | falls warned 1.000 lead 0.54s FA/h 219.6
+  w1_lr_zeroshot                   AUROC 0.9137 AUPRC 0.4026 sens 0.535 spec 0.9938 PPV 0.531 | falls warned 1.000 lead 0.55s FA/h 237.9
+  w1_rf_retrained                  AUROC 0.9865 AUPRC 0.9010 sens 0.764 spec 0.9989 PPV 0.899 | falls warned 1.000 lead 0.46s FA/h 45.2
+  w1_rf_zeroshot                   AUROC 0.9286 AUPRC 0.2136 sens 0.410 spec 0.9879 PPV 0.309 | falls warned 1.000 lead 0.36s FA/h 650.3
+  w4_vae_finetune                  AUROC 0.9592 AUPRC 0.5479 sens 0.643 spec 0.9896 PPV 0.448 | falls warned 1.000 lead 0.70s FA/h 738.9
+  w4_vae_scratch                   AUROC 0.9571 AUPRC 0.5348 sens 0.582 spec 0.9919 PPV 0.486 | falls warned 1.000 lead 0.66s FA/h 564.5
+  w4_vae_zeroshot                  AUROC 0.6895 AUPRC 0.0409 sens 0.120 spec 0.9863 PPV 0.103 | falls warned 0.818 lead 0.82s FA/h 1131.3
+/usr/local/lib/python3.13/site-packages/sklearn/linear_model/_logistic.py:451: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+  none                   falls 0.368 sway 1.70 deg |tau| 0.0 on 0.00 rate 0 (3s)
+  gravity                falls 0.825 sway 2.07 deg |tau| 16.6 on 0.67 rate 96 (3s)
+  pd                     falls 0.020 sway 0.71 deg |tau| 5.6 on 0.26 rate 126 (3s)
+  dqn2_zeroshot          falls 0.800 sway 2.90 deg |tau| 42.9 on 1.00 rate 1963 (5s)
+  dqn2_finetune_s42      falls 0.167 sway 1.21 deg |tau| 45.9 on 1.00 rate 1542 (4s)
+  dqn2_scratch_s42       falls 0.055 sway 1.31 deg |tau| 46.5 on 1.00 rate 1378 (5s)
+  dqn5_finetune_s42      falls 0.067 sway 1.70 deg |tau| 26.5 on 0.89 rate 1353 (5s)
+  dqn5_finetune_s7       falls 0.052 sway 1.23 deg |tau| 2.7 on 0.08 rate 263 (5s)
+  dqn5_finetune_s99      falls 0.122 sway 1.66 deg |tau| 7.5 on 0.29 rate 375 (5s)
+  dqn5_scratch_s42       falls 0.095 sway 1.52 deg |tau| 1.1 on 0.04 rate 121 (5s)
+  dqn5_scratch_s7        falls 0.072 sway 1.30 deg |tau| 1.9 on 0.07 rate 197 (5s)
+  dqn5_scratch_s99       falls 0.113 sway 1.49 deg |tau| 1.4 on 0.05 rate 160 (5s)
+  dqn5_frozen1_s42       falls 0.062 sway 1.49 deg |tau| 16.2 on 0.46 rate 1248 (4s)
+  ppo_scratch_s42        falls 0.135 sway 1.53 deg |tau| 6.7 on 0.64 rate 246 (5s)
+  ppo_scratch_s7         falls 0.208 sway 2.35 deg |tau| 10.4 on 0.76 rate 325 (5s)
+  ppo_scratch_s99        falls 0.150 sway 1.72 deg |tau| 4.7 on 0.40 rate 145 (5s)
+  risk_gated_pd          falls 0.042 sway 1.05 deg |tau| 3.8 on 0.17 rate 154 (15s)
+saved /home/claude/work/Cartpole/runs/workshop6/medical_results.json

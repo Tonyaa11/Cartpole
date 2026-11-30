@@ -1,0 +1,27 @@
+/home/claude/work/Cartpole/src/w6/adversarial.py:179: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  print(f"  [gan {init}] step {step:5d} critic {float(loss_c):.3f} FD(pre-fall) {fd:.3f} "
+  [gan w5] step     1 critic 9.824 FD(pre-fall) 4.151 (6s)
+  [gan w5] step   250 critic -0.447 FD(pre-fall) 2.676 (52s)
+  [gan w5] step   500 critic -0.969 FD(pre-fall) 1.645 (69s)
+  [gan w5] step   750 critic -0.789 FD(pre-fall) 1.519 (84s)
+  [gan w5] step  1000 critic -0.621 FD(pre-fall) 1.433 (101s)
+  [gan w5] step  1250 critic -0.569 FD(pre-fall) 1.081 (116s)
+  [gan w5] step  1500 critic -0.475 FD(pre-fall) 0.962 (133s)
+  [gan w5] step  1750 critic -0.587 FD(pre-fall) 0.868 (151s)
+  [gan w5] step  2000 critic -0.471 FD(pre-fall) 0.840 (167s)
+  [gan w5] step  2250 critic -0.423 FD(pre-fall) 0.743 (184s)
+  [gan w5] step  2500 critic -0.420 FD(pre-fall) 0.664 (201s)
+{'init': 'w5', 'best_fd': 0.6641386098330995, 'fd_floor': 0.2610362969611415, 'g_steps': 2500, 'train_time_s': 200.91612553596497}
+  [gan scratch] step     1 critic 9.823 FD(pre-fall) 8.379 (0s)
+  [gan scratch] step   250 critic -1.193 FD(pre-fall) 4.725 (16s)
+  [gan scratch] step   500 critic -0.257 FD(pre-fall) 1.207 (184s)
+  [gan scratch] step   750 critic -0.099 FD(pre-fall) 0.878 (297s)
+  [gan scratch] step  1000 critic -0.203 FD(pre-fall) 0.578 (682s)
+  [gan scratch] step  1250 critic -0.120 FD(pre-fall) 0.530 (763s)
+  [gan scratch] step  1500 critic -0.034 FD(pre-fall) 0.572 (780s)
+  [gan scratch] step  1750 critic -0.091 FD(pre-fall) 0.583 (796s)
+  [gan scratch] step  2000 critic -0.055 FD(pre-fall) 0.432 (812s)
+  [gan scratch] step  2250 critic -0.052 FD(pre-fall) 0.488 (828s)
+  [gan scratch] step  2500 critic -0.112 FD(pre-fall) 0.542 (844s)
+{'init': 'scratch', 'best_fd': 0.43201748878740853, 'fd_floor': 0.2610362969611415, 'g_steps': 2500, 'train_time_s': 843.9370460510254}

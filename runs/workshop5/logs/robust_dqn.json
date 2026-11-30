@@ -1,0 +1,13 @@
+{
+  "best": {
+    "score": 0.32,
+    "round": 3,
+    "epoch": 3,
+    "clean": 0.0,
+    "wgan": 0.06,
+    "fgsm": 0.26,
+    "n_states": 473227
+  },
+  "time_s": 718.192319393158,
+  "td_finetune_note": "TD fine-tuning (W3 algorithm, lr 1e-4, attacker in half of the episodes) failed every validation episode after 10,000 steps: Q ~ 46, median gap 0.077."
+}

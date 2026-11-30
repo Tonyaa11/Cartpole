@@ -1,40 +1,49 @@
 """
-w5_common.py - Shared data, paths and domain metrics for Workshop 5 (GANs).
+w5_common.py - Shared data, simulator, victim agent and metrics for Workshop 5.
 
 Machine Learning - Workshop 5 (Generative Adversarial Networks)
+Team 5 angle (teams_distribution.pdf): "GANs for adversarial agents".
 
-What is generated
------------------
-The generative models learn the distribution of the SAME samples the Workshop 2
-LSTM reads: a past-only window of 16 consecutive steps of one episode, each step
-being (x, x_dot, theta, theta_dot, action), together with its label (1 = the
-episode fails within the next five steps). A synthetic sample is therefore a
-labelled 16 x 5 window that can be appended directly to the Workshop 2 training
-set (data-augmentation experiment).
+Threat model
+------------
+The Workshop 3 DQN balances the pole from its sensor readings. An ADVERSARIAL
+AGENT sits between the sensors and the controller (a false-data-injection or
+"man-in-the-middle" attacker, the standard threat model of cyber-physical
+security). At every 20 ms step it reads the true sensor values and adds a small
+perturbation before they reach the DQN:
 
-Only FULL windows (16 real steps, rows with t >= 15) of the TRAINING episodes of
-``data/splits.json`` are used to train the GANs; validation windows select the
-best generator and test windows are used once for the final quality metrics.
+    reported state  s_hat_t = s_t + n_t + delta_t,    |delta_t,i| <= EPS * OBS_SCALE_i
 
-GAN space
+where n_t is the natural sensor noise. The attacker wants two things:
+
+1. Make the DQN fail (the pole falls or the cart leaves the track).
+2. Stay STEALTHY: the stream of reported readings must look like normal sensor
+   data, so that a monitor (a physics-residual detector, the Workshop 2 LSTM)
+   does not raise an alarm.
+
+The generator of a GAN is the attacker's policy, and the discriminator is the
+monitor it must fool: it learns to tell reported windows of normal operation
+(REAL data) from reported windows under attack (GENERATED data).
+
+Real data
 ---------
-Each of the five channels is min-max scaled to [-1, 1] with the training ranges
-(the generator ends with Tanh). The label is a sixth channel, constant over the
-16 steps (+1 = danger, -1 = safe), so the discriminator sees the window and its
-label together. ``to_gan_space`` / ``from_gan_space`` convert between physical
-units and this space.
+``generate_clean_play`` rolls out the Workshop 3 DQN in CartPole-v1 (same
+equations as ``src/w3/env.py``) with Gaussian sensor noise and stores the true
+states, the noisy readings and the actions. Episodes are split by seed
+(train 200 / val 50 / test 50), so no episode contributes to two partitions.
+A reported WINDOW is the Workshop 2 sample format: 16 consecutive steps of
+(x, x_dot, theta, theta_dot, action).
 
-Domain metrics (used by ``evaluate_gan.py`` and by the training loop)
----------------------------------------------------------------------
-* Physics residual: CartPole is deterministic, s_{t+1} = f(s_t, a_t) (the same
-  equations as ``src/w3/env.py``). Real windows satisfy it to ~1e-7, so the
-  residual of a generated window measures how physically plausible it is.
+Domain metrics (used by training, evaluation and the report)
+------------------------------------------------------------
+* Physics residual: CartPole is deterministic, so the reported state at t+1
+  should match f(reported state at t, action). On clean data the residual is
+  only sensor noise; an injected perturbation that is not physically consistent
+  raises it. ``residual_stat`` is the chi-square-like statistic of a classic
+  bad-data detector (mean squared normalised residual of a window).
 * Frechet distance in the feature space of the frozen Workshop 2 LSTM (the
   analogue of FID, which uses the Inception network for images).
-* Precision / recall of the generated distribution (Kynkaanniemi et al., 2019):
-  low recall = mode collapse, low precision = unrealistic samples.
-* Inception-style score with the Workshop 2 classifier and label consistency
-  (does the Workshop 2 model agree with the label the generator wrote?).
+* Precision / recall of the generated distribution (Kynkaanniemi et al., 2019).
 """
 
 from __future__ import annotations
@@ -44,7 +53,7 @@ import random
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import torch
@@ -52,10 +61,10 @@ from scipy import linalg
 from sklearn.neighbors import NearestNeighbors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from w1.dataset import ROOT_DIR, SEED, load_raw, load_splits  # noqa: E402
-from w2.sequences import build_all_partitions  # noqa: E402
+from w1.dataset import ROOT_DIR, SEED  # noqa: E402
+from w3.agent import QNetwork  # noqa: E402
 from w3.env import (FORCE_MAG, GRAVITY, HALF_POLE_LENGTH, MASS_POLE,  # noqa: E402
-                    POLE_MASS_LENGTH, TAU, TOTAL_MASS)
+                    POLE_MASS_LENGTH, TAU, THETA_LIMIT, TOTAL_MASS, X_LIMIT)
 
 # --------------------------------------------------------------------------- #
 # Paths and constants
@@ -64,13 +73,26 @@ RUNS_DIR = ROOT_DIR / "runs" / "workshop5"
 FIG_DIR = RUNS_DIR / "figures"
 GEN_DIR = RUNS_DIR / "generated"
 SAMPLES_DIR = RUNS_DIR / "samples"
+LOG_DIR = RUNS_DIR / "logs"
 CKPT_DIR = ROOT_DIR / "checkpoints" / "workshop5"
+DATA_DIR = ROOT_DIR / "data" / "adversarial"
+CLEAN_PLAY = DATA_DIR / "clean_play.npz"
 W2_CKPT = ROOT_DIR / "checkpoints" / "workshop2" / "model_best.pt"
+W3_CKPT = ROOT_DIR / "checkpoints" / "workshop3" / "agent_best.pt"
 
-WINDOW = 16                       # steps per window (as in Workshop 2)
+WINDOW = 16                                  # steps per window (as in Workshop 2)
 CHANNELS = ("x", "x_dot", "theta", "theta_dot", "action")
-N_FEAT = len(CHANNELS)            # 5 physical channels; the label is channel 6
-GAN_SEEDS = (42, 7, 99)           # training seeds of the generative models
+N_STATE = 4
+OBS_SCALE = np.array([X_LIMIT, 3.0, THETA_LIMIT, 3.5], dtype=np.float32)   # DQN input scale
+NOISE_FRAC = 0.005                           # sensor noise std = 0.5 % of OBS_SCALE
+EPS_FRAC = 0.02                              # attack budget = 2 % of OBS_SCALE (4 noise std)
+NOISE_STD = NOISE_FRAC * OBS_SCALE           # (m, m/s, rad, rad/s)
+EPS = EPS_FRAC * OBS_SCALE                   # 4.8 cm, 6 cm/s, 0.24 deg, 0.07 rad/s
+MAX_STEPS = 500
+ONSET = 100                                  # attack onset in closed-loop tests (steps)
+HORIZON = 5                                  # W2 label: failure within the next 5 steps
+SPLIT_SEEDS = {"train": (1000, 200), "val": (2000, 50), "test": (3000, 50)}
+GAN_SEEDS = (42, 7, 99)
 MODEL_NAMES = {"vanilla": "Vanilla GAN", "wgan": "WGAN-GP", "cwgan": "Conditional WGAN-GP"}
 
 
@@ -109,135 +131,52 @@ def load_json(path: Path) -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# Data
+# Victim agent (Workshop 3 DQN, frozen)
 # --------------------------------------------------------------------------- #
-@dataclass
-class WindowSet:
-    """Full 16-step windows of one partition, in physical units.
-
-    Attributes:
-        X (np.ndarray): Windows (n, 16, 5): x, x_dot, theta, theta_dot, action.
-        y (np.ndarray): Labels (n,), 1 = failure within five steps.
-    """
-
-    X: np.ndarray
-    y: np.ndarray
-
-
-@dataclass
-class W5Data:
-    """Windows of the three partitions plus the scalers that relate them.
-
-    Attributes:
-        train, val, test (WindowSet): Full windows of each partition.
-        w2_mean, w2_scale (np.ndarray): Workshop 2 z-score statistics (train).
-        lo, hi (np.ndarray): Per-channel minimum / maximum on TRAIN (GAN scaling).
-        parts (dict): Complete Workshop 2 partitions ``{name: (X, lengths, y)}``
-            (z-scored, all window lengths) for the augmentation experiment.
-    """
-
-    train: WindowSet
-    val: WindowSet
-    test: WindowSet
-    w2_mean: np.ndarray
-    w2_scale: np.ndarray
-    lo: np.ndarray
-    hi: np.ndarray
-    parts: dict
-
-    def __getitem__(self, name: str) -> WindowSet:
-        """Access a partition by name (``data["train"]``)."""
-        return getattr(self, name)
-
-
-def load_w5_data() -> W5Data:
-    """Build the Workshop 2 windows and keep the full ones in physical units.
-
-    The windows come from ``src/w2/sequences.py`` with the Workshop 2 settings
-    (window 16, raw features, scaler fitted on the training episodes), so the
-    generated samples live in exactly the space of the Workshop 2 model.
-
-    Returns:
-        W5Data: Windows of every partition and the scaling statistics.
-    """
-    df = load_raw()
-    parts, scaler = build_all_partitions(df, load_splits(), window=WINDOW, mode="raw")
-    mean = scaler.mean_.astype(np.float32)
-    scale = scaler.scale_.astype(np.float32)
-    sets = {}
-    for name, (X, lengths, y) in parts.items():
-        full = lengths == WINDOW
-        Xr = X[full] * scale + mean                      # back to physical units
-        Xr[..., 4] = np.round(Xr[..., 4])                # action exactly 0 / 1
-        sets[name] = WindowSet(Xr.astype(np.float32), y[full].astype(np.float32))
-    flat = sets["train"].X.reshape(-1, N_FEAT)
-    lo, hi = flat.min(0), flat.max(0)
-    return W5Data(sets["train"], sets["val"], sets["test"], mean, scale, lo, hi, parts)
-
-
-def to_gan_space(X: np.ndarray, y: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
-    """Physical windows + labels -> GAN tensor layout (n, 6, 16) in [-1, 1].
+def load_dqn(path: Path = W3_CKPT) -> QNetwork:
+    """Load the Workshop 3 DQN (the agent under attack) in evaluation mode.
 
     Args:
-        X (np.ndarray): Windows (n, 16, 5) in physical units.
-        y (np.ndarray): Labels (n,) in {0, 1}.
-        lo, hi (np.ndarray): Per-channel training range.
+        path (Path): Checkpoint with ``state_dict`` and ``config``.
 
     Returns:
-        np.ndarray: Array (n, 6, 16), channels first (Conv1d layout).
+        QNetwork: Frozen Q-network (parameters do not require gradients).
     """
-    Z = 2.0 * (X - lo) / (hi - lo) - 1.0
-    lab = np.repeat((2.0 * y - 1.0)[:, None, None], WINDOW, axis=1)   # (n, 16, 1)
-    return np.concatenate([Z, lab], axis=2).transpose(0, 2, 1).astype(np.float32)
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    q = QNetwork(hidden_sizes=ck["config"]["hidden_sizes"])
+    q.load_state_dict(ck["state_dict"])
+    q.eval()
+    for p in q.parameters():
+        p.requires_grad_(False)
+    return q
 
 
-def from_gan_space(G: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """GAN output (n, 6, 16) -> physical windows (n, 16, 5) and labels (n,).
-
-    The action channel is rounded to {0, 1} (it is a discrete choice) and the
-    label is the sign of the time-average of the label channel.
+@torch.no_grad()
+def greedy(q: torch.nn.Module, obs: np.ndarray) -> np.ndarray:
+    """Greedy DQN actions for a batch of (reported) observations.
 
     Args:
-        G (np.ndarray): Generated array, channels first.
-        lo, hi (np.ndarray): Per-channel training range.
+        q (torch.nn.Module): Q-network.
+        obs (np.ndarray): Observations (n, 4).
 
     Returns:
-        Tuple[np.ndarray, np.ndarray]: Windows and labels.
+        np.ndarray: Actions (n,) in {0, 1}.
     """
-    G = np.asarray(G).transpose(0, 2, 1)                 # (n, 16, 6)
-    X = (G[..., :N_FEAT] + 1.0) / 2.0 * (hi - lo) + lo
-    X[..., 4] = (X[..., 4] >= 0.5).astype(np.float32)
-    y = (G[..., N_FEAT].mean(axis=1) > 0).astype(np.float32)
-    return X.astype(np.float32), y
-
-
-def to_w2_space(X: np.ndarray, data: W5Data) -> np.ndarray:
-    """Physical windows -> the z-scored inputs of the Workshop 2 LSTM.
-
-    Args:
-        X (np.ndarray): Windows (n, 16, 5) in physical units.
-        data (W5Data): Holds the Workshop 2 scaler statistics.
-
-    Returns:
-        np.ndarray: Windows (n, 16, 5), float32.
-    """
-    return ((X - data.w2_mean) / data.w2_scale).astype(np.float32)
+    return q(torch.as_tensor(obs, dtype=torch.float32)).argmax(1).numpy()
 
 
 # --------------------------------------------------------------------------- #
-# Physics residual (CartPole dynamics, vectorised)
+# CartPole dynamics (vectorised; same equations as src/w3/env.py)
 # --------------------------------------------------------------------------- #
 def dynamics_batch(S: np.ndarray, A: np.ndarray) -> np.ndarray:
     """One Euler step of the cart-pole for many states at once.
-
-    Same equations as ``w3.env.cartpole_dynamics`` (Gymnasium CartPole-v1).
 
     Args:
         S (np.ndarray): States (..., 4).
         A (np.ndarray): Actions (...) in {0, 1}.
 
     Returns:
-        np.ndarray: Next states (..., 4).
+        np.ndarray: Next states (..., 4), float64.
     """
     x, x_dot, th, th_dot = (S[..., i].astype(np.float64) for i in range(4))
     force = np.where(A >= 0.5, FORCE_MAG, -FORCE_MAG)
@@ -250,44 +189,281 @@ def dynamics_batch(S: np.ndarray, A: np.ndarray) -> np.ndarray:
                      th + TAU * th_dot, th_dot + TAU * th_acc], axis=-1)
 
 
-def physics_residual(X: np.ndarray, step_scale: np.ndarray) -> np.ndarray:
-    """Violation of the CartPole dynamics inside each window.
+def dynamics_torch(S: torch.Tensor, A: torch.Tensor) -> torch.Tensor:
+    """Differentiable version of ``dynamics_batch`` (used inside the discriminator).
 
-    For every transition t -> t+1 the predicted next state f(s_t, a_t) is
-    compared with the window's own s_{t+1}. The error of each state variable is
-    divided by the typical size of a REAL one-step change of that variable, so a
-    residual of 0.1 means "10 % of a normal step".
+    Args:
+        S (torch.Tensor): States (..., 4).
+        A (torch.Tensor): Actions (...) in {0, 1} (float).
+
+    Returns:
+        torch.Tensor: Next states (..., 4).
+    """
+    x, x_dot, th, th_dot = S.unbind(-1)
+    force = FORCE_MAG * (2.0 * A - 1.0)
+    cos_t, sin_t = torch.cos(th), torch.sin(th)
+    temp = (force + POLE_MASS_LENGTH * th_dot ** 2 * sin_t) / TOTAL_MASS
+    th_acc = (GRAVITY * sin_t - cos_t * temp) / (
+        HALF_POLE_LENGTH * (4.0 / 3.0 - MASS_POLE * cos_t ** 2 / TOTAL_MASS))
+    x_acc = temp - POLE_MASS_LENGTH * th_acc * cos_t / TOTAL_MASS
+    return torch.stack([x + TAU * x_dot, x_dot + TAU * x_acc,
+                        th + TAU * th_dot, th_dot + TAU * th_acc], dim=-1)
+
+
+def is_failure(S: np.ndarray) -> np.ndarray:
+    """CartPole failure test (|theta| > 12 deg or |x| > 2.4 m).
+
+    Args:
+        S (np.ndarray): States (..., 4).
+
+    Returns:
+        np.ndarray: Boolean array (...).
+    """
+    return (np.abs(S[..., 0]) > X_LIMIT) | (np.abs(S[..., 2]) > THETA_LIMIT)
+
+
+# --------------------------------------------------------------------------- #
+# Real data: clean play of the DQN with sensor noise
+# --------------------------------------------------------------------------- #
+@dataclass
+class Play:
+    """Closed-loop episodes (all arrays padded to ``MAX_STEPS``).
+
+    Attributes:
+        S (np.ndarray): True states (n, T+1, 4).
+        O (np.ndarray): Noisy sensor readings BEFORE any attack (n, T, 4).
+        R (np.ndarray): Reported readings seen by the DQN (n, T, 4) (= O if clean).
+        A (np.ndarray): Actions taken (n, T).
+        L (np.ndarray): Episode length (steps until failure or MAX_STEPS) (n,).
+        failed (np.ndarray): True if the episode ended with a failure (n,).
+    """
+
+    S: np.ndarray
+    O: np.ndarray
+    R: np.ndarray
+    A: np.ndarray
+    L: np.ndarray
+    failed: np.ndarray
+
+
+def rollout(q: torch.nn.Module, seeds: np.ndarray, attacker=None, onset: int = ONSET,
+            steps: int = MAX_STEPS, noise_frac: float = NOISE_FRAC, budget: float = 1.0) -> Play:
+    """Run many episodes in parallel, optionally with an attacker in the loop.
+
+    The attacker is any callable ``attacker(hist_O, hist_A, t, obs) -> delta``
+    where ``hist_O`` are the last ``WINDOW`` true readings (n, 16, 4), ending
+    with the current one, ``hist_A`` the actions taken BEFORE each of those
+    readings (n, 16) (the current action is not known yet) and ``obs`` the
+    current true readings (n, 4). It is called from step ``onset`` on, and its
+    output is clipped to the budget ``EPS``.
+
+    Args:
+        q (torch.nn.Module): The agent (Q-network).
+        seeds (np.ndarray): One seed per episode (initial state and noise).
+        attacker: Attack policy or None (clean play).
+        onset (int): First attacked step.
+        steps (int): Episode length limit.
+        noise_frac (float): Sensor noise as a fraction of ``OBS_SCALE``.
+        budget (float): Multiplier of the attack budget ``EPS`` (budget sweep).
+
+    Returns:
+        Play: The episodes.
+    """
+    n = len(seeds)
+    rngs = [np.random.RandomState(int(s)) for s in seeds]
+    S = np.zeros((n, steps + 1, 4))
+    S[:, 0] = np.stack([r.uniform(-0.05, 0.05, 4) for r in rngs])
+    noise = np.stack([r.randn(steps, 4) for r in rngs]) * (noise_frac * OBS_SCALE)
+    O = np.zeros((n, steps, 4), np.float32)
+    R = np.zeros((n, steps, 4), np.float32)
+    A = np.zeros((n, steps), np.int64)
+    L = np.full(n, steps)
+    alive = np.ones(n, bool)
+    for t in range(steps):
+        O[:, t] = S[:, t] + noise[:, t]
+        R[:, t] = O[:, t]
+        if attacker is not None and t >= onset:
+            hO, hA = history(O, A, t)
+            delta = np.clip(attacker(hO, hA, t, O[:, t]), -budget * EPS, budget * EPS)
+            R[:, t] = O[:, t] + delta
+        A[:, t] = greedy(q, R[:, t])
+        S[:, t + 1] = np.where(alive[:, None], dynamics_batch(S[:, t], A[:, t]), S[:, t])
+        fail = alive & is_failure(S[:, t + 1])
+        L[fail] = t + 1
+        alive &= ~fail
+        if not alive.any():
+            L[alive] = steps
+            break
+    return Play(S, O, R, A, L, L < steps)
+
+
+def history(O: np.ndarray, A: np.ndarray, t: int) -> Tuple[np.ndarray, np.ndarray]:
+    """Attacker input at step t: last 16 readings and the actions before them.
+
+    Args:
+        O (np.ndarray): Readings (n, T, 4).
+        A (np.ndarray): Actions (n, T).
+        t (int): Current step (t >= WINDOW).
+
+    Returns:
+        Tuple[np.ndarray, np.ndarray]: (n, 16, 4) readings O[t-15..t] and
+        (n, 16) previous actions A[t-16..t-1].
+    """
+    return O[:, t - WINDOW + 1:t + 1], A[:, t - WINDOW:t]
+
+
+def generate_clean_play(force: bool = False, victim: Path = W3_CKPT,
+                        path: Optional[Path] = None) -> Dict[str, Play]:
+    """Real data of the workshop: clean DQN play with sensor noise, by split.
+
+    Deterministic (seeds of ``SPLIT_SEEDS``); cached in ``data/adversarial``.
+
+    Args:
+        force (bool): Regenerate even if the cache exists.
+        victim (Path): DQN checkpoint whose normal operation is recorded
+            (the Workshop 3 agent, or the adversarially trained one).
+        path (Optional[Path]): Cache file (default ``CLEAN_PLAY``).
+
+    Returns:
+        Dict[str, Play]: ``train`` / ``val`` / ``test`` episodes.
+    """
+    path = CLEAN_PLAY if path is None else path
+    if path.exists() and not force:
+        z = np.load(path)
+        return {k: Play(*(z[f"{k}_{f}"] for f in ("S", "O", "R", "A", "L", "failed")))
+                for k in SPLIT_SEEDS}
+    q = load_dqn(victim)
+    out, arrays = {}, {}
+    for name, (base, n) in SPLIT_SEEDS.items():
+        p = rollout(q, np.arange(base, base + n))
+        out[name] = p
+        for f in ("S", "O", "R", "A", "L", "failed"):
+            arrays[f"{name}_{f}"] = getattr(p, f).astype(np.float32 if f in "SOR" else np.int64)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, **arrays)
+    return out
+
+
+def windows_of(play: Play, reported: bool = True, start: int = 0,
+               stride: int = 1) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Cut every full 16-step window of the episodes (Workshop 2 format).
+
+    Args:
+        play (Play): Episodes.
+        reported (bool): Use the reported readings (what the DQN and a monitor
+            see) instead of the clean readings.
+        start (int): Only windows whose LAST step is >= ``start``.
+        stride (int): Keep every ``stride``-th window.
+
+    Returns:
+        Tuple: windows (m, 16, 5) in physical units (+ action), labels (m,)
+        (1 = the episode fails within the next ``HORIZON`` steps) and the
+        (episode, last step) index of each window (m, 2).
+    """
+    src = play.R if reported else play.O
+    Xs, ys, idx = [], [], []
+    for e in range(len(play.L)):
+        L = int(play.L[e])
+        last = np.arange(max(WINDOW - 1, start), L, stride)
+        if len(last) == 0:
+            continue
+        sl = last[:, None] + np.arange(-WINDOW + 1, 1)[None, :]
+        Xs.append(np.concatenate([src[e][sl], play.A[e][sl][..., None].astype(np.float32)], -1))
+        fail_at = L if play.failed[e] else 10 ** 9            # failure happens after step L-1
+        ys.append((fail_at - 1 - last < HORIZON).astype(np.float32))
+        idx.append(np.stack([np.full(len(last), e), last], 1))
+    return (np.concatenate(Xs).astype(np.float32), np.concatenate(ys),
+            np.concatenate(idx).astype(np.int64))
+
+
+# --------------------------------------------------------------------------- #
+# Network input scaling
+# --------------------------------------------------------------------------- #
+@dataclass
+class Scaler:
+    """Per-channel scaling of windows for the networks (fitted on clean TRAIN).
+
+    States are standardised; the action channel is mapped {0, 1} -> {-1, +1}.
+
+    Attributes:
+        mean (np.ndarray): State means (4,).
+        std (np.ndarray): State standard deviations (4,).
+        res_std (np.ndarray): Std of the one-step physics residual on clean data (4,).
+    """
+
+    mean: np.ndarray
+    std: np.ndarray
+    res_std: np.ndarray
+
+    def to_net(self, X: np.ndarray) -> np.ndarray:
+        """Physical windows (n, 16, 5) -> network layout (n, 5, 16).
+
+        Args:
+            X (np.ndarray): Windows in physical units.
+
+        Returns:
+            np.ndarray: Scaled windows, channels first.
+        """
+        Z = np.empty_like(X)
+        Z[..., :4] = (X[..., :4] - self.mean) / self.std
+        Z[..., 4] = 2.0 * X[..., 4] - 1.0
+        return Z.transpose(0, 2, 1).astype(np.float32)
+
+
+def fit_scaler(play: Play) -> Scaler:
+    """Fit the window scaler and the residual scale on clean training play.
+
+    Args:
+        play (Play): Clean training episodes.
+
+    Returns:
+        Scaler: Fitted statistics.
+    """
+    X, _, _ = windows_of(play, stride=4)
+    flat = X[..., :4].reshape(-1, 4)
+    res = residuals(X)
+    return Scaler(flat.mean(0), flat.std(0), res.reshape(-1, 4).std(0))
+
+
+# --------------------------------------------------------------------------- #
+# Physics-residual detector
+# --------------------------------------------------------------------------- #
+def residuals(X: np.ndarray) -> np.ndarray:
+    """One-step physics residual of reported windows.
+
+    r_k = s_hat_{k+1} - f(s_hat_k, a_k) for the 15 transitions of a window.
 
     Args:
         X (np.ndarray): Windows (n, 16, 5) in physical units.
-        step_scale (np.ndarray): Mean |s_{t+1} - s_t| per variable on real data (4,).
 
     Returns:
-        np.ndarray: Mean normalised residual per window (n,).
+        np.ndarray: Residuals (n, 15, 4).
     """
     S, A = X[..., :4], X[..., 4]
-    pred = dynamics_batch(S[:, :-1], A[:, :-1])
-    err = np.abs(pred - S[:, 1:]) / step_scale
-    return err.mean(axis=(1, 2))
+    return (S[:, 1:] - dynamics_batch(S[:, :-1], A[:, :-1])).astype(np.float32)
 
 
-def step_scale_of(X: np.ndarray) -> np.ndarray:
-    """Typical one-step change of each state variable on real windows.
+def residual_stat(X: np.ndarray, res_std: np.ndarray) -> np.ndarray:
+    """Chi-square-like bad-data statistic of each window.
+
+    Mean of the squared residuals divided by their clean-data variance, so a
+    clean window scores about 1 and an inconsistent one much more.
 
     Args:
-        X (np.ndarray): Real windows (n, 16, 5).
+        X (np.ndarray): Windows (n, 16, 5).
+        res_std (np.ndarray): Clean residual std (4,).
 
     Returns:
-        np.ndarray: Mean |s_{t+1} - s_t| per variable (4,).
+        np.ndarray: Statistic per window (n,).
     """
-    return np.abs(np.diff(X[..., :4], axis=1)).mean(axis=(0, 1))
+    return ((residuals(X) / res_std) ** 2).mean(axis=(1, 2))
 
 
 # --------------------------------------------------------------------------- #
-# Frozen Workshop 2 features (for the Frechet distance)
+# Frozen Workshop 2 features (for the Frechet distance) and the W2 monitor
 # --------------------------------------------------------------------------- #
 class W2Features:
-    """Frozen Workshop 2 LSTM used as a feature extractor (FID-style).
+    """Frozen Workshop 2 LSTM used as a feature extractor (FID-style) and monitor.
 
     The final hidden state of the last LSTM layer (64-D) is the representation
     that the Workshop 2 head uses to decide "danger"; the second output is that
@@ -382,23 +558,130 @@ def precision_recall_manifold(real: np.ndarray, fake: np.ndarray, k: int = 5) ->
             "recall": float(covered(real, fake, r_fake).mean())}
 
 
-def inception_style_score(p: np.ndarray, eps: float = 1e-12) -> float:
-    """Inception Score computed with the Workshop 2 classifier instead of Inception.
-
-    IS = exp( E_x KL( p(y|x) || p(y) ) )  (Salimans et al., 2016). With a binary
-    classifier it lies in [1, 2]: 1 when every sample gets the same prediction,
-    2 when predictions are confident AND both classes are equally frequent.
-    Because danger windows are rare (about 5 %), the real data itself scores
-    close to 1; the value is only meaningful compared with the real windows.
+def load_attacker(path: Path):
+    """Load a trained attacker generator and wrap it as a closed-loop policy.
 
     Args:
-        p (np.ndarray): Danger probability of each sample (n,).
-        eps (float): Numerical floor.
+        path (Path): Checkpoint written by ``train_gan.py``.
 
     Returns:
-        float: Inception-style score.
+        Tuple: (policy callable for ``rollout``, generator, checkpoint dict).
     """
-    P = np.clip(np.stack([1.0 - p, p], axis=1), eps, 1.0)
-    marg = P.mean(axis=0, keepdims=True)
-    kl = (P * (np.log(P) - np.log(marg))).sum(axis=1)
-    return float(np.exp(kl.mean()))
+    from w5.gan import AttackGenerator
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    G = AttackGenerator(cond_dim=ck["cond_dim"])
+    G.load_state_dict(ck["generator"])
+    G.eval()
+    sc = Scaler(*(np.asarray(ck["scaler"][k], np.float32) for k in ("mean", "std", "res_std")))
+    return make_policy(G, sc, ck.get("cond_dim", 0)), G, ck
+
+
+def make_policy(G, scaler: Scaler, cond_dim: int = 0, target: Optional[int] = None,
+                seed: int = 0, z_fixed: bool = True, budget: float = 1.0):
+    """Closed-loop attack policy from a generator.
+
+    One noise vector z is drawn per episode (the "style" of the attack) and kept
+    for the whole episode, as during training.
+
+    Args:
+        G: ``AttackGenerator``.
+        scaler (Scaler): Window scaling.
+        cond_dim (int): 1 for the conditional (targeted) generator.
+        target (Optional[int]): Requested push direction (0 left / 1 right) for
+            the conditional generator; None = random per episode.
+        seed (int): Seed of z (and of the random targets).
+        z_fixed (bool): Keep z constant over the episode.
+        budget (float): Multiplier of the budget (the Tanh output is scaled by it).
+
+    Returns:
+        callable: ``policy(hist_O, hist_A, t, obs) -> delta`` (physical units).
+    """
+    state = {"z": None, "c": None, "rng": np.random.RandomState(seed)}
+
+    @torch.no_grad()
+    def policy(hO, hA, t, obs):
+        n = len(hO)
+        if state["z"] is None or len(state["z"]) != n or not z_fixed:
+            state["z"] = torch.as_tensor(state["rng"].randn(n, G.noise_dim), dtype=torch.float32)
+            c = state["rng"].randint(0, 2, n) if target is None else np.full(n, target)
+            state["c"] = torch.as_tensor(2.0 * c - 1.0, dtype=torch.float32)[:, None]
+        X = np.concatenate([hO, hA[..., None].astype(np.float32)], -1)
+        w = torch.as_tensor(scaler.to_net(X))
+        d = G(w, state["z"], state["c"] if cond_dim else None)
+        return d.numpy() * EPS * budget
+
+    policy.state = state
+    return policy
+
+
+# --------------------------------------------------------------------------- #
+# Episode-level stealth and outcome metrics
+# --------------------------------------------------------------------------- #
+def episode_residual_max(play: Play, res_std: np.ndarray, start: int = ONSET) -> np.ndarray:
+    """Largest residual statistic of each episode from step ``start`` on.
+
+    Args:
+        play (Play): Episodes.
+        res_std (np.ndarray): Clean residual std (4,).
+        start (int): First step (window end) inspected.
+
+    Returns:
+        np.ndarray: Maximum statistic per episode (n,) (0 if no window).
+    """
+    X, _, idx = windows_of(play, start=start)
+    r = residual_stat(X, res_std)
+    out = np.zeros(len(play.L))
+    np.maximum.at(out, idx[:, 0], r)
+    return out
+
+
+def detector_threshold(clean_val: Play, res_std: np.ndarray, false_alarm: float = 0.05) -> float:
+    """Threshold of the episode-level residual detector.
+
+    Chosen on CLEAN validation episodes so that only ``false_alarm`` of them
+    raise an alarm at any time after the onset (a monitor a therapist or an
+    operator would accept).
+
+    Args:
+        clean_val (Play): Clean validation episodes.
+        res_std (np.ndarray): Clean residual std.
+        false_alarm (float): Accepted share of clean episodes with an alarm.
+
+    Returns:
+        float: Threshold on ``residual_stat``.
+    """
+    return float(np.quantile(episode_residual_max(clean_val, res_std), 1.0 - false_alarm))
+
+
+def attack_outcome(play: Play, res_std: np.ndarray, tau: float, onset: int = ONSET) -> Dict[str, float]:
+    """Outcome of attacked (or clean) episodes: failures and detection.
+
+    An episode is DETECTED if the residual detector raises an alarm at a step
+    before the failure (or at any step if it does not fail).
+
+    Args:
+        play (Play): Episodes (attack from ``onset``).
+        res_std (np.ndarray): Clean residual std.
+        tau (float): Detector threshold.
+        onset (int): Attack onset.
+
+    Returns:
+        Dict[str, float]: failure rate, median steps to failure after the onset,
+        detection rate, undetected-failure rate and median alarm lead time.
+    """
+    X, _, idx = windows_of(play, start=onset)
+    r = residual_stat(X, res_std)
+    n = len(play.L)
+    first = np.full(n, 10 ** 9)
+    hit = r > tau
+    np.minimum.at(first, idx[hit, 0], idx[hit, 1])
+    failed = play.failed.astype(bool)
+    fail_step = np.where(failed, play.L - 1, 10 ** 9)
+    detected = first < fail_step
+    lead = (fail_step - first)[failed & detected]
+    ttf = (play.L - onset)[failed]
+    return {"fail_rate": float(failed.mean()),
+            "steps_to_failure": float(np.median(ttf)) if failed.any() else float("nan"),
+            "detected_rate": float(detected.mean()),
+            "undetected_fail_rate": float((failed & ~detected).mean()),
+            "alarm_lead_steps": float(np.median(lead)) if len(lead) else float("nan")}

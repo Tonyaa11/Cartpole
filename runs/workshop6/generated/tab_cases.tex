@@ -1,15 +1,12 @@
-1 & TP & pneumonia & 0.035 & 0.38 & 0.30 & Called positive only because the validation threshold is very low (0.03). Map on the right upper zone and clavicle, occlusion at the image edge: weak, partly non-anatomical evidence. \\ \hline
-2 & TP & pneumonia & 0.985 & 0.10 & 0.39 & Hazy lower zones; Grad-CAM over both bases and the cardiac border. Plausible location; occlusion points to the mediastinum. \\ \hline
-3 & TP & pneumonia & 0.999 & 0.14 & 0.35 & Grad-CAM forms a band across both lower zones (plausible); occlusion sits on the spine and mediastinum (not plausible). \\ \hline
-4 & TP & pneumonia & 1.000 & 0.22 & 0.31 & Unusual, tightly cropped and rotated film. Map over the right lung field; the framing itself is atypical. \\ \hline
-5 & TP & pneumonia & 1.000 & 0.22 & 0.39 & Dense bilateral lower-zone opacity, visible even at 64 px. The map covers it: the clearest correct case. \\ \hline
-6 & TN & normal & 0.000 & 0.18 & 0.67 & Clear lungs. Evidence for `normal' is spread over both lung fields, not on a single structure. \\ \hline
-7 & TN & normal & 0.000 & 0.23 & 0.63 & Clear lungs; diffuse bilateral map, occlusion on the right paracardiac region. Consistent with case 6. \\ \hline
-8 & TN & normal & 0.001 & 0.29 & 0.53 & Map on the right upper and mid zone. Plausible region, but no specific normal structure is highlighted. \\ \hline
-9 & TN & normal & 0.028 & 0.30 & 0.52 & Probability (0.03) just above the threshold. Map on the right mid zone; an uncertain case near the threshold. \\ \hline
-10 & FP & normal & 0.999 & 0.48 & 0.21 & Small radiograph inside a large black frame. Grad-CAM falls on the empty border: decided by acquisition format, not anatomy. \\ \hline
-11 & FP & normal & 0.998 & 0.15 & 0.59 & Bright film with a prominent cardiac and mediastinal silhouette. The map is on that silhouette; we see no opacity. \\ \hline
-12 & FP & normal & 0.997 & 0.12 & 0.33 & Map on the left base and heart border. We cannot see an opacity; possibly the normal cardiac shadow. \\ \hline
-13 & FN & pneumonia & 0.003 & 0.29 & 0.27 & Missed. Map on both upper zones, occlusion at the bottom edge. Any opacity is not visible to us at 64 px. \\ \hline
-14 & FN & pneumonia & 0.005 & 0.28 & 0.25 & Missed. Map spread over both mid and upper zones; the findings may be too subtle at this resolution. \\ \hline
-15 & FN & pneumonia & 0.014 & 0.29 & 0.20 & Missed. Map on the upper zones and right base. The model's `normal' evidence resembles that of cases 6--8. \\ \hline
+1 & TP & 0.999 & 0.50 & bwd & sway vel. & 67 & 3 & 0 & 0.0 & -1.03 & Backward fall 0.5 s ahead; XcoM already past the heel limit; attribution on sway velocity in the last steps: Hof's condition, learned. \\ \hline
+2 & TP & 1.000 & 0.12 & bwd & sway vel. & 82 & 0 & 0 & 0.0 & -1.68 & Late phase of a backward fall; risk saturated; sway velocity dominates. \\ \hline
+3 & TP & 1.000 & 0.14 & bwd & sway vel. & 88 & 7 & 80 & 0.0 & -1.76 & Insole dropout (80 \% of the window): attribution moves to the sway channels and the frozen COP is ignored, so the model is robust to the dropout. \\ \hline
+4 & TP & 0.996 & 0.34 & fwd & sway & 62 & 9 & 0 & 0.0 & +0.88 & Forward fall of a weak patient: attribution on sway \emph{position} (a slow drift towards the toes) more than on velocity. \\ \hline
+5 & FN & 0.935 & 0.50 & bwd & sway vel. & 63 & 5 & 0 & 0.0 & -1.02 & Missed only by the threshold: risk 0.94 at the first labelled step; the alarm comes a step later. \\ \hline
+6 & FN & 0.771 & 0.30 & bwd & sway vel. & 69 & 1 & 0 & 2.8 & -0.87 & Strong platform push (2.8 m/s$^2$): the velocity signal is ambiguous while the platform moves; the risk rises late (short lead). \\ \hline
+7 & FN & 0.077 & 0.46 & bwd & sway vel. & 76 & 5 & 0 & 0.0 & -0.81 & Start of a slow backward fall: XcoM still inside the limit; neither the model nor the XcoM rule flags it yet. \\ \hline
+8 & FP & 0.986 & -- & -- & sway vel. & 54 & 11 & 45 & 3.3 & +1.00 & Strongest perturbation plus a 45 \% insole dropout; XcoM reaches the toe limit but the patient recovers: a genuine near-fall. \\ \hline
+9 & FP & 0.997 & 0.56 & bwd & sway vel. & 74 & 0 & 0 & 0.0 & -0.89 & Labelled negative, but the fall comes 0.56 s later: an early warning, not an error. \\ \hline
+10 & FP & 0.996 & 0.62 & bwd & sway vel. & 85 & 0 & 0 & 0.0 & -1.01 & Same as 9: fall 0.62 s later, just outside the 0.5 s label. \\ \hline
+11 & TN & 0.002 & -- & -- & COP vel. & 19 & 0 & 0 & 1.2 & +0.02 & Moderate push recovered; negative attribution on COP: the ankle is already correcting. \\ \hline
+12 & TN & 0.000 & -- & -- & COP vel. & 26 & 3 & 0 & 2.5 & +0.37 & Large push recovered; strong negative attribution on COP velocity (fast corrective response). \\ \hline

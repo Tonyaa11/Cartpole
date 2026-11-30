@@ -16,10 +16,12 @@
 % ---------------------------------------------------------------------------
 % Every number quoted in the text comes from generated/macros.tex, which is
 % written by  python src/w6/make_report_w6.py  from the files in runs/workshop6/
-% (themselves written by transfer.py and evaluate_medical.py).
+% (themselves written by transfer.py, controllers.py, adversarial.py,
+% evaluate_medical.py and interpretability.py).
 % The CartPole numbers of Sections IV-V come from the earlier workshop reports.
 % ---------------------------------------------------------------------------
 \input{../runs/workshop6/generated/macros.tex}
+\setlength{\emergencystretch}{2em}
 \renewcommand{\topfraction}{0.9}
 \renewcommand{\textfraction}{0.08}
 \renewcommand{\floatpagefraction}{0.8}
@@ -33,256 +35,345 @@
 
 \begin{document}
 
-\title{From CartPole Failure Prediction to Paediatric Pneumonia Detection:\\ Domain Transfer, Clinical Evaluation and Deployment Assessment on PneumoniaMNIST}
+\title{From CartPole to a Balance-Assist Ankle Exoskeleton:\\ Domain Transfer of Failure Prediction and Control to Medical Robotics}
 
 \author{Miguel Angel Torres Ramirez, Cristian David Romero Gil, and Omar Esteban Pe\~na Sanchez%
 \thanks{The authors are with the Department of Computer Engineering, Universidad Distrital
 Francisco Jos\'e de Caldas, Bogot\'a, Colombia (e-mail: migatorresr@udistrital.edu.co;
 cdromerog@udistrital.edu.co; oepenas@udistrital.edu.co). Machine Learning course, Workshop~6
-(final report), Group~5.}}
+(final report), Group~5, Team~5 (Game Playing / RL Environments).}}
 
-\markboth{Machine Learning -- Workshop 6, Group 5}{Torres, Romero and Pe\~na: From CartPole to Paediatric Pneumonia}
+\markboth{Machine Learning -- Workshop 6, Group 5}{Torres, Romero and Pe\~na: From CartPole to a Balance-Assist Exoskeleton}
 
 \maketitle
 
 \begin{abstract}
-Five workshops built and evaluated failure predictors for the CartPole system: classical baselines,
-an LSTM, a reinforcement-learning controller, autoencoders and generative adversarial networks.
-This final report transfers those techniques to paediatric pneumonia detection on chest
-radiographs (PneumoniaMNIST: \nTrain{} training, \nVal{} validation and \nTest{} test images) and
-evaluates the result as a clinical tool. We test weight transfer (the Workshop~2 LSTM reading the
-image row by row, frozen or fine-tuned, against random-weight controls) and method transfer
-(Workshop~1 protocol and classical models, Workshop~2 training recipe, Workshop~4 autoencoder
-pre-training and anomaly detection, Workshop~5 WGAN-GP synthetic radiographs), with X-ray-specific
-preprocessing (CLAHE), anatomy-preserving augmentation and class weighting. The selected model, a
-small CNN trained from scratch with the Workshop~2 recipe, reaches test ROC-AUC \selAUC{} (95\% CI
-\selAUClo--\selAUChi) and accuracy \DefAcc{} at $t=0.5$, above the published ResNet baselines (AUC
-0.944--0.962). At a screening operating point it detects \ScrSens{} of pneumonias with specificity
-\ScrSpec. Weights from CartPole carried measurable but insufficient signal (frozen LSTM
-\aucRowFrozen{} against \aucRowRandom{} with random weights), and autoencoder pre-training and
-synthetic data were neutral: what transferred was the method. The clinical evaluation exposes
-what the AUC hides. Thresholds chosen on validation did not all hold on the separately collected
-test set, PPV falls to \YouPPVfive{} at 5\% prevalence, and a hidden-stratification audit finds a
-cluster of normal radiographs with specificity \clusterASpec. Grad-CAM maps pass faithfulness and
-randomisation checks and reveal a shortcut on framed images. A structured deployment assessment
-(regulatory pathway, privacy, fairness, explainability, monitoring) concludes that the model is a
-promising triage aid that is not ready for clinical use.
+Five workshops built failure predictors and a controller for CartPole, an inverted pendulum on a
+cart: classical baselines, an LSTM, a deep Q-network, autoencoders and GANs. Following the team
+assignment (medical robotics control adaptation), this final report transfers them to standing
+balance assisted by a powered ankle exoskeleton. A standing person is also an inverted pendulum:
+the centre of pressure plays the cart and a fall the pole failure.
 
+\textbf{Data and alignment.} We simulate \nPatAll{} virtual patients from published physiological
+ranges, varying sex, age, impairment and sensor grade, during perturbation-based balance training.
+A causal, physics-based preprocessing maps every patient onto CartPole's dimensionless state
+space, so the pretrained networks are reused without changing their inputs.
+
+\textbf{Fall warning.} The LSTM fine-tuned from Workshop~2 reaches test AUPRC
+\LstmFinetuneAUPRC$\pm$\LstmFinetuneAUPRCsd{} (positive rate \posRateTest\%). It warns
+\LstmFinetuneSFourTwoUseful{} of falls at least 200~ms ahead, with a median lead of
+\LstmFinetuneSFourTwoLead~s and \LstmFinetuneSFourTwoFA{} false alarms per hour, against AUPRC
+\HeurXcomAUPRC{} and \HeurXcomFA{} false alarms per hour for the extrapolated-centre-of-mass rule.
+The ablations show where the performance comes from:
+\begin{itemize}
+\item medical adaptation dominates: removing the preprocessing costs \ablATwoADelta{} AUPRC, while
+training from scratch instead of transferring weights costs \ablAOneADelta;
+\item transferred weights give a jump-start but no higher ceiling, even with 16 patients.
+\end{itemize}
+
+\textbf{Control.} The CartPole DQN used zero-shot is a bang-bang controller that raises falls from
+\ctrlNoneFall{} to \ctrlDqnTwoZeroshotFall{} per trial. A new five-action head brings the DQN to
+\ctrlDqnFiveFinetuneFall{}, and a PPO actor-critic reaches \ctrlPpoScratchFall. A tuned PD that
+only damps is best (\ctrlPdFall). A GAN adversary, transferred from Workshop~5, finds realistic
+pushes that topple \stNoneGan{} of unassisted patients and \stPpoScratchSFourTwoGan{} under PPO.
+
+\textbf{Interpretability and deployment.} Integrated gradients pass faithfulness and sanity checks
+and recover the extrapolated-centre-of-mass rule. A deployment assessment covers the FDA Class~II
+pathway, INVIMA, privacy, fairness (consumer sensors, weak patients) and monitoring. We conclude
+that the system is a promising research prototype, but not a clinical device.
 \end{abstract}
 
+
 \begin{IEEEkeywords}
-domain transfer, transfer learning, chest radiography, pneumonia, PneumoniaMNIST, clinical metrics,
-Grad-CAM, hidden stratification, calibration, software as a medical device.
+domain transfer, medical robotics, ankle exoskeleton, fall prediction, balance control, inverted
+pendulum, deep Q-network, actor-critic, LSTM, generative adversarial networks, clinical metrics,
+integrated gradients, regulatory assessment.
 \end{IEEEkeywords}
 
 %% ======================================================================
 \section{Introduction}
-Over five workshops, this project studied one problem in one domain: predicting, from the recent
-history of a CartPole system, whether the pole will fall or the cart will leave the track within
-the next five steps \cite{barto1983,brockman2016}. The problem has the features of a monitoring task
-in medicine. Positive events are rare (about 5\% of the states), the cost of a missed alarm is much
-higher than the cost of a false one, and the decision must be taken from a short window of noisy
-observations. Workshop~1 built classical baselines with validation-chosen thresholds. Workshop~2
-trained a stacked LSTM on 16-step windows (test F1 $=0.865$, PR-AUC $=0.956$). Workshop~3
-trained a deep Q-network controller and used the predictors as safety monitors. Workshop~4 learned
-label-free representations with autoencoders and variational autoencoders and used them as anomaly
-detectors, and Workshop~5 trained generative adversarial networks to synthesise labelled
-trajectories for data augmentation.
+Over five workshops this project studied one problem in one domain: the CartPole system, an
+inverted pendulum balanced by a cart that is pushed left or right \cite{barto1983}. Workshop~1
+(W1) predicted, from the current state, whether the pole would fall within five steps, using
+classical classifiers. W2 replaced them with an LSTM that reads the recent history. W3 stopped
+predicting failures and learned to \emph{avoid} them with a deep Q-network (DQN) \cite{mnih2015}.
+W4 learned label-free state representations with autoencoders. W5, following Team~5's assignment
+(GANs for adversarial agents), turned a generative adversarial network (GAN) into an adversarial
+agent: a sensor-spoofing attacker of the W3 DQN, kept realistic by a physics-informed critic.
 
-This final workshop asks whether any of that work is useful in healthcare. Medical artificial
-intelligence (AI) is one of the areas where machine learning can do the most good and the most
-harm. Pneumonia is the largest single infectious cause of death in children: it killed 740,180
-children under five years of age in 2019, 14\% of all deaths in that age group \cite{who2022}.
-Chest radiography is the most widely used imaging test for confirming it, but reading paediatric
-radiographs is hard. Even experienced readers agree only moderately on the key findings
-\cite{neuman2012}, and many of the settings with the highest burden have few radiologists. A
-reliable model could prioritise worklists, act as a second reader, or support clinicians where no
-radiologist is available. An unreliable model could send sick children home, and could do so
-silently and systematically for a subgroup of patients \cite{oakdenrayner2020}.
+The course's team distribution assigns Team~5 (Game Playing / RL Environments) a specific medical
+adaptation for this final workshop: \emph{medical robotics control adaptation}. We therefore
+transfer the project to a problem that keeps CartPole's structure but has clinical stakes:
+\textbf{standing balance assisted by a powered ankle exoskeleton}. A standing person is an
+inverted pendulum too \cite{winter1995}. The body rotates about the ankles, and the centre of
+pressure (COP) under the feet moves under the centre of mass (COM) to keep it upright, just as the
+cart moves under the pole. A fall is the COM leaving the base of support, which is the medical
+counterpart of the pole exceeding $12^\circ$. Figure~\ref{fig:mapping} shows the correspondence.
 
-We therefore adapt our techniques to PneumoniaMNIST \cite{yang2023,kermany2018}: 5,856 paediatric
-chest radiographs labelled normal or pneumonia, with the standard MedMNIST split and published
-baselines. The central questions of the workshop are: \emph{how do our learned techniques transfer to
-a medical application, can we explain the model's decisions to clinicians, and which regulatory and
-ethical challenges must be addressed before clinical deployment?}
+\figc{0.86\textwidth}{fig_mapping}{The analogy that drives the transfer. Left: CartPole, the
+domain of Workshops 1--5. Right: a patient standing on a moving platform during
+perturbation-based balance training, wearing a bilateral powered ankle exoskeleton (W6). The sway
+angle plays the role of the pole angle, the centre of pressure (COP) the role of the cart position,
+and the dorsiflexion / plantarflexion assist torque the role of the push. A fall (the COM leaving
+the foot) is the counterpart of the pole failure.}{fig:mapping}
 
-The CartPole models read five-channel time series, so almost none of their \emph{weights} can be
-applied to two-dimensional images. Most of what can transfer is \emph{method}: how to split the data
-without leakage, how to handle imbalance, how to choose thresholds on validation data, how to
-pre-train without labels and how to generate synthetic data. We test both kinds of transfer
-explicitly. The Workshop~2 LSTM weights are reused by reading the image row by row, and the
-Workshop~1, 2, 4 and 5 methods are reused as classical baselines, as the training recipe, as
-autoencoder pre-training and anomaly detection, and as a WGAN-GP that generates synthetic
-radiographs.
+\textbf{Why this matters.} Falls are the second leading cause of unintentional-injury death
+worldwide. The World Health Organization estimates about 842,000 fall deaths in 2023, 71\% of them
+among adults aged 60 or more \cite{who2026}. Balance training that exposes people to controlled
+perturbations (perturbation-based balance training, PBT) reduces falls in older adults and in
+people with Parkinson disease: the meta-analysis of Mansfield \emph{et al.} found a fall rate ratio
+of 0.54 and a risk ratio of 0.71 for fallers \cite{mansfield2015}. Powered ankle exoskeletons can
+support the ankle strategy of balance \cite{emmens2018, young2017}. The same device that helps can
+also hinder, however: simple models of older and younger adults suggest that ankle exoskeletons
+may reduce the region of recoverable states \cite{raz2024}. Two machine-learning functions are
+therefore useful in a balance-training robot. One is an \emph{early fall warning} that triggers
+the harness, the therapist or a stronger assist in time. The other is a \emph{controller} that
+gives assistance only when it is needed: enough to prevent falls, little enough to keep the
+patient training.
 
-The contributions of this report are:
+\textbf{What we transfer.} Every workshop contributes one component:
+\begin{itemize}
+\item W1 features and classifiers become fall-warning baselines.
+\item The W2 LSTM, weights included, becomes the fall predictor.
+\item The W3 DQN, weights included, becomes the exoskeleton controller. We add a PPO actor-critic
+\cite{schulman2017} to cover Team~5's policy-gradient angle.
+\item The W4 $\beta$-VAE becomes an unsupervised monitor of abnormal balance.
+\item The W5 adversarial-agent GAN transfers as a method and as weights. Its critic, a monitor of
+16-step windows in CartPole coordinates, warm-starts the critics of two new GANs: one generates
+synthetic pre-fall windows for the rare class, and one is the action space of an
+\emph{adversarial agent} that searches for the most dangerous realistic perturbation for a given
+controller.
+\end{itemize}
+
+\textbf{How the transfer works.} Weight reuse is only possible if the medical inputs mean what the
+CartPole inputs meant. The key methodological step is a physics-based preprocessing that maps each
+patient onto CartPole's dimensionless state space. It is causal, so it never uses future samples,
+and patient-specific: positions are expressed as fractions of the patient's limits of stability
+and velocities are rescaled by the body's natural frequency. After this mapping the CartPole
+networks can read patient data without changing their input layer.
+
+\textbf{Data.} No public dataset combines exoskeleton torques with fall events in a balance-training
+protocol. We therefore built a cohort of \nPatAll{} virtual patients from published physiological
+ranges: total ankle stiffness, intrinsic stiffness, feedback delay, strength and anthropometry
+\cite{peterka2002, loram2002, mahboobin2007, raz2024}. The cohort varies sex, age group, impairment
+type and severity, and sensor grade, and is split by patient. Simulation is the standard first
+step of exoskeleton controller development (sim-to-real) \cite{zhao2020}. It also gives exact
+labels and lets every controller face \emph{identical} perturbations. The price is external
+validity, which Section~\ref{sec:deploy} discusses openly.
+
+\textbf{Contributions.}
 \begin{enumerate}
-\item a documented transfer study with five sources (W1, W2 weights, W2 recipe, W4 and W5),
-three transfer strategies (feature reuse, fine-tuning and architecture modification) and controls
-that separate what each component contributes;
-\item a medical data pipeline with modality-specific preprocessing (contrast stretching and CLAHE),
-anatomy-preserving augmentation and explicit handling of the class imbalance;
-\item a clinical evaluation framework: sensitivity, specificity, PPV and NPV at four operating
-points chosen on validation data, bootstrap confidence intervals, prevalence-adjusted predictive
-values, calibration and decision-curve analysis, and a comparison with seven published baselines;
-\item an interpretability analysis with Grad-CAM and occlusion maps on 15 reviewed cases, tested
-for faithfulness, for sanity under model randomisation and for attention outside the thorax;
-\item four ablations, a hidden-stratification audit and a structured deployment assessment that
-covers the clinical problem, failure modes, regulation, privacy, fairness, explainability and
-operations.
+\item A domain-transfer analysis that states which W1--W5 components carry over to medical
+robotics, which do not, and why. The transfer rests on a physics-based input alignment that
+reuses the pretrained networks unchanged.
+\item A clinical evaluation of fall warnings that goes beyond AUROC: sensitivity, specificity,
+PPV and NPV at two operating points, warning lead time, false alarms per hour, calibration and
+decision-curve analysis. It is compared with biomechanical heuristics and published pre-impact
+fall-detection results.
+\item Closed-loop evaluation of eleven assist controllers on a held-out patient cohort with common
+random numbers, including the zero-shot CartPole agent, fine-tuned and re-headed DQNs, a PPO
+actor-critic, published baselines and a hybrid risk-gated assistant.
+\item Interpretability (integrated gradients with faithfulness and sanity checks, policy maps),
+twelve ablations, a fairness audit by sex, age, impairment, sensor grade and body mass, and a GAN
+adversary for stress testing.
+\item A structured deployment assessment covering regulatory pathway, privacy, fairness,
+explainability and monitoring.
 \end{enumerate}
-
 
 %% ======================================================================
 \section{Background}
-\subsection{Medical Imaging Modalities}
-Medical images differ from natural photographs in ways that matter for transfer. Projection
-radiography (X-ray) produces a two-dimensional map of X-ray attenuation, with bone bright, air dark and
-soft tissue in between. It is cheap, fast and available almost everywhere, which makes the chest
-radiograph the most frequent imaging examination. Computed tomography (CT) reconstructs
-three-dimensional attenuation volumes in calibrated Hounsfield units, so its preprocessing is
-\emph{windowing} to a tissue range. Magnetic resonance imaging (MRI) has arbitrary, scanner-dependent
-intensities that require per-volume normalisation. Ultrasound is real-time and operator-dependent,
-and is corrupted by speckle noise. Endoscopy and digital pathology produce colour images with
-very different statistics again. Each modality has its own resolution (a native chest radiograph is
-typically 2,000--3,000 pixels per side), its own artefacts and its own acquisition variability across
-scanners and hospitals. The MedMNIST collection \cite{yang2023} standardises twelve 2-D and six 3-D
-datasets of these modalities to small resolutions so that methods can be compared under a common
-protocol. We use its chest-radiograph subset, PneumoniaMNIST.
+\subsection{Medical Robotics for Balance and Its Sensing Modalities}
+Rehabilitation robots that physically interact with a patient include powered lower-limb
+exoskeletons, powered ankle-foot orthoses and robotic balance platforms \cite{young2017}. A powered
+ankle exoskeleton applies a torque between the shank and the foot. Its sensing ``modalities''
+play the role that X-ray, CT or MRI play in imaging:
+\begin{itemize}
+\item \textbf{Joint encoders} measure the ankle angle. With the foot flat, this is the sway angle
+relative to the platform. The encoder's zero depends on how the device is strapped on, so it
+differs from the gravity vertical.
+\item \textbf{Inertial measurement units} (IMUs) on the shank or trunk give angular rate.
+Gyroscopes drift, and accelerometer tilt is corrupted by accelerations.
+\item \textbf{Pressure insoles} or force plates give the COP. Insoles drop out and are noisy.
+\item Electromyography is sometimes added.
+\end{itemize}
+The signals are time series at 100--1000~Hz. Their ``image quality'' varies with the device grade,
+strap position and patient size, so device grade is a natural subgroup for a fairness audit, like
+scanner type in imaging.
 
-\subsection{Pneumonia and the Chest Radiograph}
-Pneumonia is an infection of the lung parenchyma. On a frontal chest radiograph its typical signs
-are areas of increased opacity: lobar or segmental \emph{consolidation} (more often bacterial) and
-diffuse \emph{interstitial} patterns (more often viral), sometimes with air bronchograms or
-effusion. The WHO clinical definition for children relies on cough or difficult breathing with
-fast breathing or chest indrawing \cite{who2022}. The radiograph is used to confirm the diagnosis,
-judge its extent and detect complications. Reading paediatric films is difficult. In a study of
-paediatric emergency radiographs, the agreement between radiologists was substantial for alveolar
-infiltrates ($\kappa=0.69$), only moderate for ``any infiltrate'' ($\kappa=0.47$) and poor for
-interstitial infiltrates ($\kappa=0.14$) \cite{neuman2012}. The reference labels of any dataset
-therefore carry noise, and a model cannot be expected to agree with them more closely than
-radiologists agree with each other.
+\subsection{Human Standing Balance and Falls}
+In quiet stance the body sways by a fraction of a degree, and the ankle strategy dominates the
+correction \cite{winter1995}. The gravitational toppling torque is $mgh\sin\theta$, where $m$ is
+the body mass above the ankles, $h$ the ankle-to-COM distance and $\theta$ the sway angle. The
+nervous system counteracts it with a delayed corrective torque. The effective stiffness of this
+torque is about one third larger than $mgh$ \cite{peterka2002}, and the feedback delay is about
+150~ms \cite{mahboobin2007}. The intrinsic (non-delayed) stiffness of the ankle alone is
+insufficient for stability \cite{loram2002}.
 
-\subsection{Clinical Workflow}
-A radiograph is acquired by a technologist, stored in the picture archiving and communication
-system (PACS) and added to a radiologist's worklist. The radiologist writes a report, and the
-treating clinician combines it with the history, the examination and laboratory tests to decide on
-treatment, typically antibiotics, admission or discharge. An AI system can enter this pipeline at
-three points:
-(i) \emph{triage}, re-ordering the worklist so that likely positives are read first;
-(ii) \emph{second reader}, a concurrent or post-hoc check that flags possible misses; and
-(iii) \emph{decision support where no radiologist is available}, for example for a primary-care
-physician or an emergency doctor at night. These uses need different operating points. Triage and
-rule-out need high sensitivity, a second reader needs high specificity so that it does not flood
-the radiologist with alarms, and autonomous support needs both, together with calibrated
-probabilities and explanations.
+Hof \emph{et al.} \cite{hof2005} showed that balance is maintained as long as the
+\emph{extrapolated} centre of mass,
+$\mathrm{XcoM}=x_{com}+v_{com}/\omega_0$ with $\omega_0=\sqrt{g/l}$, stays within the base of
+support. The \emph{margin of stability} is the distance between XcoM and the edge of the base of
+support. Pai and Patton \cite{pai1997} described the same feasible region in the position--velocity
+plane. These biomechanical results give us both a clinical baseline and a reference against which
+to validate model explanations: a sound fall predictor should rely on COM position \emph{and}
+velocity near the end of the window.
+
+Because the toes are about three times farther from the ankle than the heel, the base of support is
+asymmetric. As a consequence, backward balance is far less robust than forward balance, and
+dorsiflexor strength is small (20--40~N\,m) compared with plantarflexor strength (80--180~N\,m)
+\cite{raz2024}. Impairments degrade balance in different ways \cite{horak2006}:
+\begin{itemize}
+\item sensory loss (neuropathy, vestibular loss) adds noise to the feedback;
+\item central slowing (Parkinson disease, multiple sclerosis, ageing) adds delay;
+\item weakness (sarcopenia, post-stroke) lowers the available torque.
+\end{itemize}
+
+\subsection{Clinical Workflow: Perturbation-Based Balance Training}
+In PBT a physiotherapist exposes the patient to repeated, unexpected perturbations, such as
+treadmill or platform translations and waist pulls. The intensity is tuned so that the perturbations
+are challenging, and the patient wears a safety harness \cite{mansfield2015}. A wearable robot fits
+this workflow in two ways:
+\begin{enumerate}
+\item It \emph{assists} the ankle torque when the patient cannot generate enough, which is
+assist-as-needed. Over-assistance removes the training stimulus.
+\item It \emph{warns} of an imminent loss of balance. The warning can trigger a stronger assist,
+alert the therapist, or tension the harness before the fall.
+\end{enumerate}
+A warning is useful only if it arrives early enough. Pre-impact fall detectors aim for a lead time
+of a few hundred milliseconds, since an airbag already needs about 130~ms to inflate
+\cite{hu2016}. Its false alarms must also be rare enough that therapists do not learn to ignore
+them.
 
 \subsection{Regulatory Landscape}
-Software intended to diagnose or inform the treatment of disease is a medical device
-(\emph{software as a medical device}, SaMD). The International Medical Device Regulators Forum
-(IMDRF) grades SaMD risk by the significance of the information it provides (treat or diagnose,
-drive management, inform management) and by the seriousness of the condition \cite{imdrf2014}. In
-the United States, the Food and Drug Administration (FDA) clears moderate-risk devices with a
-substantially equivalent predicate through the 510(k) pathway, uses the De~Novo pathway for novel
-moderate-risk devices without a predicate, and requires premarket approval (PMA) for high-risk
-devices. Most radiology AI devices have reached the market through 510(k), often with
-retrospective, single-site evidence \cite{wu2021}. Machine-learning devices raise a specific
-problem: they can change after clearance. The FDA's 2019 discussion paper \cite{fda2019} and its
-January 2021 action plan \cite{fda2021} led to the final guidance on \emph{predetermined change
-control plans} (PCCP) of December 2024 \cite{fda2024}, which lets a manufacturer specify in
-advance which model updates it will make and how it will validate them.
-
-In the European Union, diagnostic software is classified under Rule~11 of the Medical Device
-Regulation (EU) 2017/745 \cite{mdr2017}, and AI components of such devices are high-risk systems
-under the AI Act, Regulation (EU) 2024/1689 \cite{aiact2024}. In Colombia, the country of this
-course, Decreto 4725 de 2005 includes software in the definition of a medical device subject to
-sanitary registration by INVIMA \cite{decreto4725}. Patient data are protected by HIPAA in the
-United States \cite{hipaa}, by the GDPR in Europe \cite{gdpr2016} and by Ley Estatutaria 1581 de
-2012 in Colombia \cite{ley1581}, which treats health data as sensitive data requiring explicit
-consent.
-
+In the United States a powered lower-extremity exoskeleton is a prescription device classified
+under 21~CFR~890.3480 as Class~II with special controls \cite{cfr890}. The first device,
+ReWalk, was granted through the De Novo pathway in 2014 \cite{rewalk}. The special controls
+include:
+\begin{itemize}
+\item biocompatibility;
+\item electrical, mechanical, thermal, battery and EMC safety;
+\item software verification, validation and hazard analysis;
+\item durability and performance bench testing;
+\item clinical testing that records adverse events;
+\item a training programme and specific labelling.
+\end{itemize}
+Other standards and guidance apply as well:
+\begin{itemize}
+\item IEC~80601-2-78 sets the safety and essential-performance requirements for rehabilitation,
+assessment, compensation and alleviation robots \cite{iec80601}. ISO~13482 covers non-medical
+personal-care robots \cite{iso13482}.
+\item ISO~14971 (risk management) \cite{iso14971} and IEC~62304 (software life cycle)
+\cite{iec62304} apply to the control software.
+\item FDA guidance on predetermined change control plans (PCCPs, final in December 2024) describes
+how an AI-enabled function may be updated after clearance \cite{fdapccp}. The Good Machine
+Learning Practice principles describe how it should be developed \cite{gmlp}.
+\end{itemize}
+In Colombia, INVIMA regulates devices under Decreto~4725 of 2005 \cite{decreto4725}. Rule~9
+places active therapeutic devices that exchange energy with the body in Class~IIa, or IIb if they
+can do so in a potentially hazardous way. Health and biometric data are ``sensitive data'' under
+Ley~1581 of 2012 \cite{ley1581}. In the US, the HIPAA Privacy Rule applies to covered entities
+\cite{hipaa}. In the European Union, the AI Act treats AI that is a safety component of a medical
+device as high-risk \cite{euaiact}.
 
 %% ======================================================================
 \section{Baseline Methods}
 \subsection{Workshop 1 in the Original Domain}
-The Workshop~1 dataset has 35,874 CartPole states from 400 episodes, generated with a mixed
-noisy-expert/random policy. A state is labelled positive if the episode fails within five steps,
-which gives 5.5\% positives. The data are split by \emph{episode} (70/15/15), so consecutive,
-nearly identical states never cross the boundary between training and evaluation. This is the
-same leakage that splitting radiographs by image rather than by patient would cause in a medical
-dataset. Three classical models were trained on 16 engineered features: logistic regression,
-random forest and gradient boosting. Imbalance was handled with class weights, and the decision
-threshold was chosen on validation. Gradient boosting was the best baseline (test ROC-AUC 0.996,
-PR-AUC 0.935, F1 0.860). These are the methods that Section~\ref{sec:w1transfer} applies to the
-radiographs.
+The W1 dataset has 35,874 CartPole states from 400 episodes. A state is labelled positive if the
+episode fails within five steps, which gives 5.5\% positives. The data are split by
+\emph{episode} (70/15/15), so consecutive, nearly identical states never appear on both sides of
+the split. The medical counterpart of this rule is the patient-level split used below. Three
+classical models were trained on 16 engineered features: logistic regression, random forest and
+gradient boosting. Several of these features are margins to the failure limits and times to reach
+them. Gradient boosting was the best (test ROC-AUC 0.996, PR-AUC 0.935, F1 0.860;
+Table~\ref{tab:original}).
 
-\subsection{Published Medical Imaging Benchmarks}
+\subsection{Published Fall-Detection and Balance-Assist Benchmarks}
 \label{sec:published}
-MedMNIST v2 \cite{yang2023} reports PneumoniaMNIST results on the same 624 test images for
-ResNet-18 and ResNet-50 \cite{he2016}, at 28~px and at 224~px, and for three AutoML systems
-(Table~\ref{tab:master}). The ResNets reach test AUC 0.944--0.962 and accuracy 0.854--0.884,
-and Google AutoML Vision reaches the best published values (AUC 0.991, accuracy 0.946). MedMNIST
-reports accuracy at the 0.5 threshold, so we report our accuracy at the same threshold when
-comparing. Kermany \emph{et al.} \cite{kermany2018}, who collected the data, fine-tuned an
-ImageNet-pre-trained InceptionV3 on the full-resolution images and reported 92.8\% accuracy on this
-test set.
+\textbf{Pre-impact fall detection.} Hu and Qu \cite{hu2016} reviewed wearable pre-impact fall
+detectors. Threshold methods on trunk velocity or angle reach 95--100\% sensitivity and 92--100\%
+specificity with lead times of 70--750~ms, for example:
+\begin{itemize}
+\item Bourke \emph{et al.}: 100\%/100\%, mean lead 323~ms;
+\item Nyan \emph{et al.}: 95.2\%/100\%, about 700~ms;
+\item Lee \emph{et al.}: 95.2\% against near-falls, 184--231~ms.
+\end{itemize}
+Machine-learning detectors report similar values: support-vector machines 93.5--100\% sensitivity
+with 63--228~ms lead, and a neural network 80\% sensitivity with a 157~ms mean lead
+\cite{hu2016}. These figures come from \emph{simulated} falls by young adults against activities of
+daily living. When Ahn \emph{et al.} evaluated two of these algorithms on the public SisFall
+dataset, specificity fell to 78.3--83.9\% at 100\% sensitivity \cite{ahn2019}. Our task is harder
+and different: the patients are being perturbed all the time, so a perturbed-but-safe trial looks
+much more like a fall than walking or sitting does.
 
-\textbf{Radiologist performance.} No reader study has been published for this dataset, so a direct
-comparison with radiologists is not possible. Two other studies bound what ``radiologist level''
-means. On paediatric emergency radiographs, radiologists agree with each other with
-$\kappa=0.69$ for alveolar infiltrates and $\kappa=0.47$ for any infiltrate \cite{neuman2012}.
-On the adult ChestX-ray14 data, four radiologists reached an average F1 of 0.387 (95\% CI
-0.330--0.442) for pneumonia, against 0.435 for the CheXNet model \cite{rajpurkar2017}. That task
-is harder (pneumonia among 14 findings, labels mined from text reports), so the numbers are not
-comparable with ours. Both studies show that the reference standard itself is uncertain.
+\textbf{Balance-assist controllers.} Emmens \emph{et al.} \cite{emmens2018} compared virtual
+ankle stiffness, a COM-based PD controller and zero impedance on a powered ankle-foot orthosis.
+With 10 healthy participants, the PD controller reduced the biological ankle torque by 29--32\%
+for large perturbations without changing body sway or recovery time. Raz \emph{et al.}
+\cite{raz2024} simulated gravity-compensation and PD exoskeleton controllers (25~N\,m per ankle)
+on models of older and younger adults. They found larger stabilizable regions at low velocities
+for weaker models, but up to 33\% smaller regions for backward velocities. Gravity compensation and
+PD virtual stiffness are therefore our published controller baselines.
 
-\subsection{Workshop 1 Methods on the Radiographs}
-\label{sec:w1transfer}
-Applied to the 784 pixels of the 28~px images with the Workshop~1 protocol, the three classical
-models are already strong: test AUC \aucWoneLR{} (logistic regression), \aucWoneRF{} (random
-forest) and \aucWoneGB{} (gradient boosting). These values are similar to the published
-ResNet-18 at 28~px (0.944). Their validation AUC, however, is \valaucWoneLR--\valaucWoneGB{}, much
-higher than on test. This first sign of the validation-to-test shift recurs for every model
-(Section~\ref{sec:eval}).
+\textbf{Clinician benchmark.} The brief asks for a comparison with ``radiologist performance''.
+No human benchmark exists for warning 0.5~s before a perturbation-induced fall: therapists spot
+falls, they do not predict them from sensor traces. The closest clinical reference is a rule a
+clinician can apply to the same signals. We implement three such rules:
+\begin{itemize}
+\item a sway-angle threshold;
+\item a sway-velocity threshold, in the spirit of Wu's trunk-velocity detector \cite{hu2016};
+\item the XcoM / margin-of-stability rule of Hof \emph{et al.} \cite{hof2005}.
+\end{itemize}
+All three use thresholds selected on validation.
+
+\subsection{Workshop 1 Methods on the Patients}
+The W1 feature code is reused \emph{unchanged} on the normalised patient signals. After the
+mapping of Section~\ref{sec:prep}, its ``distance to the CartPole limits'' and ``time to limit''
+features become distances and times to the edge of the patient's foot. The three W1 classifiers
+are evaluated in two ways:
+\begin{itemize}
+\item \emph{zero-shot}: trained on the CartPole data and applied to the patients;
+\item \emph{method reuse}: retrained on the patients with the W1 protocol (class weights,
+validation threshold).
+\end{itemize}
+Their results are in the master table (Table~\ref{tab:master}).
 
 
 %% ======================================================================
 \section{Domain-Specific Models in the Original Domain}
-Table~\ref{tab:original} summarises the earlier workshops on the same CartPole test states, and
-this section recalls what each one contributed to the transfer.
+Table~\ref{tab:original} summarises the earlier workshops on the same CartPole test states. This
+section recalls what each one contributes to the transfer.
 
-\textbf{Workshop 2: deep sequence model.} A two-layer LSTM \cite{hochreiter1997} (64 hidden
-units, 53,569 parameters) reads past-only windows of 16 raw steps and outputs the probability of
-failure within five steps. It was trained with AdamW \cite{loshchilov2019}, a cosine schedule,
-gradient clipping, a class-weighted loss and early stopping on validation F1. It reached test
-ROC-AUC 0.997, PR-AUC 0.956 and F1 0.865, the best predictor of the project. Its training recipe is
-reused unchanged for every network in this report, and its weights are the subject of the Row-LSTM
-transfer.
+\textbf{Workshop 2: deep sequence model.} A two-layer LSTM \cite{hochreiter1997} with 64 hidden
+units (53,569 parameters) reads past-only windows of 16 steps. Each step has five features
+$(x,\dot x,\theta,\dot\theta,a)$, and the output is the probability of failure within five steps.
+It reached test ROC-AUC 0.997, PR-AUC 0.956 and F1 0.865, the best predictor of the project. Its
+architecture, input layout and weights are reused for the fall predictor.
 
-\textbf{Workshop 3: reinforcement learning.} A deep Q-network \cite{mnih2015} learned to
-\emph{avoid} failures instead of predicting them, with a reward shaped by the distance to the
-failure limits. The selected agent survived 498.1 of 500 steps on average on 100 held-out initial
-states (97\% success), and the Workshop~1 and~2 predictors were used to measure how often it
-entered dangerous states. Single-image diagnosis is not a sequential decision problem, so this
-workshop has no direct counterpart in the medical task (Section~\ref{sec:nottransfer}). Its
-lesson, that a monitor must be validated on the policy it monitors, reappears in the deployment
-assessment.
+\textbf{Workshop 3: reinforcement learning.} A DQN \cite{mnih2015} with two hidden layers of 128
+units learned to keep the pole up. Its reward was $+1$ per step, plus potential-based shaping by the
+distance to the failure limits. The selected agent survived \wthreeDQNNominal{} of 500 steps on
+average (\wthreeDQNSuccNominal\% of episodes complete). With actuator noise it survived
+\wthreeDQNNoisy{} steps (\wthreeDQNSuccNoisy\% complete), an early sign that a policy tuned to one
+plant degrades on another. In the imaging setting a DQN would have had no use. Here it becomes the
+exoskeleton controller.
 
-\textbf{Workshop 4: autoencoders.} Autoencoders and $\beta$-VAEs \cite{kingma2014} were trained
-without labels. Trained on safe states only, the VAE detected pre-failure states with ROC-AUC
-0.961 (reconstruction plus KL), far below the supervised models (PR-AUC 0.674 against 0.956).
-The latent-space analysis showed that label-free codes are organised by the dominant physical
-variables rather than by risk. Both techniques, label-free pre-training and normal-only anomaly
-detection, are transferred.
+\textbf{Workshop 4: autoencoders.} Autoencoders and $\beta$-VAEs \cite{kingma2014} were trained on
+the 16 W1 features. Trained on safe states only, the $\beta$-VAE detected pre-failure states with
+ROC-AUC 0.961 (reconstruction plus KL), but its PR-AUC (0.674) was far below that of the supervised
+models. The latent space was organised by the dominant physical variables rather than by risk. Its
+role in the medical task is an unsupervised monitor of ``abnormal balance'', which needs no fall
+labels.
 
-\textbf{Workshop 5: generative adversarial networks.} A WGAN-GP \cite{gulrajani2017} produced
-labelled CartPole windows of much higher quality than a vanilla GAN \cite{goodfellow2014}
-(Fr\'echet distance 0.137 against 0.493), and a conditional WGAN-GP was better still (0.081).
-The vanilla GAN never produced the minority class. Augmenting the LSTM's training data did not
-help: vanilla and conditional samples were neutral (F1 0.854 and 0.842 against 0.849), and
-unconditional WGAN-GP samples hurt (0.804) because their labels were unreliable. The WGAN-GP
-objective and the lesson that synthetic data must have correct labels and be checked against
-domain constraints are transferred.
+\textbf{Workshop 5: GANs for adversarial agents.} Following Team~5's assignment, the generator of a
+GAN became an adversarial agent: a sensor-spoofing attacker that perturbs the readings the W3 DQN
+receives by at most 2\% of their scale. The discriminator, which also sees the one-step physics
+residual, plays the monitor the attacker must fool. A WGAN-GP attacker \cite{gulrajani2017} toppled the
+DQN in 74\% of 200 test episodes, and in 57\% the fall came without any residual alarm (FGSM: 0\%). The
+vanilla GAN \cite{goodfellow2014} was as strong but less stealthy (42\%). Retrained on the attacked
+windows, whose labels come exactly from the simulator, the W2 LSTM kept its test F1 (0.849 to 0.863)
+and its PR-AUC on attacked episodes rose from 0.33 to 0.62. Two lessons carried forward: synthetic data
+must have reliable labels, and a controller must be tested against its worst realistic case, not only
+on average.
 
 \begin{table}[!t]
 \caption{Original Domain (CartPole Failure Prediction): Cumulative Test Results of Workshops 1--5 on the Same 5,330 Test States (Threshold Selected on Validation; W5: Mean of Three Seeds)}
@@ -295,878 +386,1213 @@ domain constraints are transferred.
 \end{tabular}
 \end{table}
 
-\subsection{What Does Not Transfer}
-\label{sec:nottransfer}
-Two parts of the project have no meaningful medical counterpart here. The DQN controller of
-Workshop~3 solves a sequential control problem, and a single radiograph offers neither actions
-nor dynamics. The physics-based checks of Workshop~5 rely on known equations of motion, and no
-such equations exist for radiographic appearance. The closest analogue is anatomical
-plausibility, which Section~\ref{sec:xai} approximates with a border-attention measure. We
-report these as negative results rather than force an artificial use.
-
-
 %% ======================================================================
 \section{Medical Domain Transfer}
 \label{sec:transfer}
 \subsection{Which Components Can Transfer?}
-Table~\ref{tab:components} lists the components of Workshops~1--5 and how each one maps to chest
-radiographs. The source and target domains share almost nothing at the input level: five
-physical channels over 16 time steps against $64\times64$ pixels of X-ray attenuation. The
-\emph{weights} of the CartPole models are therefore not expected to transfer. Raghu \emph{et
-al.} \cite{raghu2019} found that even ImageNet weights help less in medical imaging than is often
-assumed. What does transfer is the problem structure: a rare or costly class, decisions at a
-threshold, label noise and the need for honest validation. Our methodological components were
-built for exactly that structure.
+Table~\ref{tab:components} lists every component of W1--W5, its role in the medical task and the
+transfer strategy tested. We use the brief's three strategies:
+\begin{itemize}
+\item \emph{feature reuse}: early layers frozen, final layers trained;
+\item \emph{architecture modification}: for example, a new output head or a new number of output
+channels;
+\item a \emph{hybrid}: weights initialised from the source and fine-tuned.
+\end{itemize}
+Each is compared with zero-shot use and with training from scratch. Two properties of the source
+domain do \emph{not} transfer and need medical-specific work:
+\begin{enumerate}
+\item CartPole's state is observed exactly, whereas the patient's state must be estimated from
+offset, drifting and dropping sensors.
+\item CartPole is left--right symmetric, whereas a foot is not.
+\end{enumerate}
 
 \begin{table}[!t]
-\caption{Components of Workshops 1--5 and Their Transfer to Chest Radiographs}
+\caption{Transfer Map: Workshop Components, Their Medical Role and the Strategies Tested}
 \label{tab:components}
 \centering
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{p{0.06\textwidth}p{0.28\textwidth}p{0.17\textwidth}p{0.38\textwidth}}
+\small
+\begin{tabular}{p{1.1cm}p{4.2cm}p{4.6cm}p{5.0cm}}
 \hline
-\textbf{WS} & \textbf{Component} & \textbf{Kind of transfer} & \textbf{Implementation for X-rays} \\ \hline
-W1 & Leakage-free split, validation thresholds, class weighting, PR-AUC, classical models & Method & LR / RF / GB on the 784 pixels of the 28~px images; every threshold chosen on validation \\ \hline
-W2 & LSTM weights (2 layers, 64 units) & Weights (feature reuse, fine-tuning) & Row-LSTM: each image row $\rightarrow$ linear adapter $\rightarrow$ 5 channels $\rightarrow$ the W2 LSTM, frozen or fine-tuned; random-weight control \\ \hline
-W2 & Training recipe (AdamW, cosine schedule, clipping, early stopping, weighted BCE) & Method & Used unchanged for every supervised network of this workshop \\ \hline
-W3 & DQN controller, reward shaping & Not applicable & No sequential decision problem in single-image diagnosis (discussed in Sec.~\ref{sec:nottransfer}) \\ \hline
-W4 & Autoencoder pre-training without labels & Method + architecture modification & Convolutional AE on the X-rays; its encoder initialises the classifier (frozen or fine-tuned) \\ \hline
-W4 & Anomaly detection trained on the normal class & Method & AE trained on \emph{normal} radiographs only; reconstruction error scores pneumonia \\ \hline
-W5 & WGAN-GP ($\lambda=10$, $n_{\rm critic}=5$) and quality metrics & Method + architecture modification & 2-D WGAN-GP on normal radiographs to rebalance the training set; FD in the classifier's feature space \\ \hline
+\textbf{WS} & \textbf{Component (CartPole)} & \textbf{Medical role (exoskeleton)} & \textbf{Strategies tested} \\ \hline
+W1 & 16 engineered features; LR, RF, GB; episode split, class weights, validation threshold & Fall-warning baselines; patient-level split & Zero-shot (trained on CartPole) vs.\ method reuse (retrained) \\ \hline
+W2 & 2-layer LSTM on $16\times5$ windows (weights, scaler) & Fall predictor (0.5~s horizon) & Zero-shot; frozen encoder (feature reuse); fine-tuned (hybrid); scratch; low-data regime \\ \hline
+W3 & DQN, 4-D state, 2 actions, $\pm$10~N push & Assist controller, $\pm$50~N\,m torque & Zero-shot; fine-tuned; new 5-action head (architecture modification); first layer frozen; scratch; PPO actor-critic \\ \hline
+W4 & $\beta$-VAE trained on safe states (recon + KL score) & Unsupervised monitor of abnormal balance & Zero-shot; fine-tuned on normal standing; scratch \\ \hline
+W5 & Adversarial-agent WGAN-GP: sensor-spoofing attacker and physics-informed critic of $16\times5$ windows & (a) critic of a cWGAN-GP of synthetic pre-fall windows; (b) critic of the perturbation GAN of an adversarial agent; the adversarial-agent method & (a) W5 critic init vs.\ scratch; (b) W5 critic layers copied, first convolution replaced (1 channel) \\ \hline
 \end{tabular}
 \end{table}
 
-\subsection{Dataset}
-PneumoniaMNIST \cite{yang2023} is the paediatric chest-radiograph collection of Kermany \emph{et
-al.} \cite{kermany2018}: anterior-posterior radiographs of children aged one to five years from
-the Guangzhou Women and Children's Medical Center, labelled normal or pneumonia. MedMNIST
-re-splits the original training images into training (\nTrain{} images, \prevTrain\%
-pneumonia) and validation (\nVal{} images, \prevVal\% pneumonia) sets and keeps the original test
-set (\nTest{} images, \prevTest\% pneumonia) as its test split. We use the official splits
-without modification, so our results are directly comparable with the published benchmarks.
-Model selection, early stopping and every threshold use the validation split only, and the test
-split is used once per model. Three of the released resolutions are used: 28, 64 (the default) and
-128~pixels per side. The files (Zenodo record 10519652) are verified by SHA-256 checksum and are
-not committed to the repository.
+\subsection{Virtual Patients, Protocol and Dataset}
+\label{sec:data}
+\textbf{Body and neuromuscular model.} Each patient is a single-link inverted pendulum about the
+ankle:
+\begin{equation}
+J\ddot\theta = mgh\sin\theta-\tau_{ankle}+\tau_{pert},\qquad
+\tau_{ankle}=\mathrm{clip}\!\left(\tau_{human}+\tau_{exo},\, mg\,x_{heel},\, mg\,x_{toe}\right).
+\label{eq:dyn}
+\end{equation}
+The terms are as follows:
+\begin{itemize}
+\item \textbf{Anthropometry.} Height and BMI are drawn by sex. From them,
+$m=0.971\,M$, $h=0.536\,H$, $J=1.1\,mh^2$ and the foot length $0.152\,H$, with the ankle at 22\% of
+the foot from the heel \cite{winter1995}.
+\item \textbf{Human torque} $\tau_{human}$. It is a delayed PD neural controller plus intrinsic
+(non-delayed) stiffness, with coloured sensory and motor noise, a 50~ms activation lag and
+strength limits. The total stiffness is 1.30--1.55\,$mgh$ \cite{peterka2002}, the intrinsic
+stiffness 0.7\,$mgh$ \cite{loram2002}, the delay 120--160~ms plus 0.8~ms per year after 40
+\cite{mahboobin2007}, and the plantarflexor strength 2.1~N\,m/kg, scaled by sex and age group,
+with dorsiflexion at 25\% of it \cite{raz2024}.
+\item \textbf{Impairments.} They modify these parameters with a severity of 0.2--1: sensory loss
+(noise $\times$(1+3\,severity), +30~ms), central delay (+40--110~ms) and weakness (strength
+$-55\%$, stiffness $-0.1\,mgh$).
+\item \textbf{Exoskeleton torque} $\tau_{exo}$. It is limited to $\pm$50~N\,m ($2\times25$~N\,m,
+as in \cite{raz2024}) with a 20~ms actuator lag. Because the device is wearable, the total ankle
+torque, and with it the COP, can never leave the foot (the clip in (\ref{eq:dyn})).
+\item \textbf{Fall.} A fall is the COM projection leaving the foot. From then on no ankle torque
+can recover balance \cite{hof2005}, so the harness catches the patient.
+\end{itemize}
 
-Two properties of the data shape the whole study. First, pneumonia is the \emph{majority} class,
-unlike the CartPole failures. The imbalance techniques of Workshops~1 and~2 transfer, but the
-weights invert: the minority class is \emph{normal}. Second, the test set has a different
-prevalence (\prevTest\% against \prevTrain\%) and was curated separately from the training
-images. It is a mild but real distribution shift, and we treat the validation-to-test gap as an
-estimate of how performance degrades when the data change.
+\textbf{Protocol.} A trial lasts 15~s. It starts with 1.5~s of quiet standing for sensor
+calibration, followed by 3--4 support-surface translations. The perturbations are biphasic
+acceleration pulses of 0.25--0.5~s at three difficulty levels (0.6--1.4, 1.2--2.2 and
+1.8--3.0~m\,s$^{-2}$), with forward-sway pulses 30\% larger, as an intensity-tailored PBT
+protocol would use. Physics and raw sensors run at 200~Hz. The controller acts every 20~ms, which
+is exactly CartPole's decision period. While the data were collected, each trial used no assistance
+or a weak PD assist, chosen at random. This gives the action channel realistic variability.
+
+\textbf{Cohort and split.} \nPatAll{} patients are balanced by construction across:
+\begin{itemize}
+\item sex;
+\item three age groups;
+\item four impairment types: none, sensory, delay and weakness;
+\item two sensor grades: clinic and consumer.
+\end{itemize}
+They are split \emph{by patient} into \nPatTrain{} training, \nPatVal{} validation and \nPatTest{}
+test patients (Table~\ref{tab:dataset}), with 6 trials each. Without assistance, the fall rate per
+trial ranges from \noAssistFallNone\% (no impairment) to \noAssistFallDelay\% (central delay).
+\backwardShare\% of falls are backward, which is a direct consequence of the short heel lever
+(Fig.~\ref{fig:data}). The label of a 50~Hz step is 1 if the patient falls within the next 0.5~s.
+The positive rate is \posRateTest\% of the test windows, so the classes are strongly imbalanced,
+as for a rare disease.
+
+\begin{table}[!t]
+\caption{Virtual-Patient Dataset (Patient-Level Split; Windows = 50~Hz Steps With a Full 0.32~s History After Calibration)}
+\label{tab:dataset}
+\centering
+\begin{tabular}{lccccccc}
+\hline
+\textbf{Split} & \textbf{Patients} & \textbf{Trials} & \textbf{Falls (\%)} & \textbf{Backward (\%)} & \textbf{Minutes} & \textbf{Windows} & \textbf{Positives (\%)} \\ \hline
+\input{../runs/workshop6/generated/tab_dataset.tex}
+\end{tabular}
+\end{table}
+
+\figc{\textwidth}{fig_data}{Dataset. (a) A test trial: sway and COP as fractions of the patient's
+limits of stability ($\pm1$ = edge of the foot), platform acceleration, the calibration second and
+the 0.5~s positive label before the fall. (b) Fall rate without assistance by impairment and
+difficulty. (c) Share of backward falls by impairment: only weakness, which limits the
+plantarflexors, produces many forward falls.}{fig:data}
 
 \subsection{Medical Data Handling and Preprocessing}
-\textbf{Resolution normalisation.} Every image is used at a fixed size released by MedMNIST
-(bilinear down-sampling of the original radiographs). The default is $64\times64$, which preserves
-lobar opacities while keeping CPU training practical. 28 and 128~px are evaluated as an ablation.
+\label{sec:prep}
+The imaging brief asks for resolution normalisation, modality-specific preprocessing and quality
+handling. Their counterparts for wearable-robot signals are implemented in
+\path{src/w6/medical_preprocessing.py}, and every step is \emph{causal}:
+\begin{enumerate}
+\item \emph{Encoder offset calibration.} The exoskeleton's zero differs from the gravity vertical
+by about $1.5^\circ$, depending on strap and shank shape. In static equilibrium the COM projection
+equals the mean COP, so the offset is set during the quiet second to make $h\sin\theta$ match the
+mean COP.
+\item \emph{Gyroscope bias removal.} The bias is the mean rate over the same calibration window.
+\item \emph{Insole dropout handling.} Missing samples are detected and replaced by the last valid
+value.
+\item \emph{Anti-alias filtering.} A causal 2nd-order 12~Hz Butterworth low-pass filter (with
+state) is applied before decimation from 200 to 50~Hz. A zero-phase \texttt{filtfilt} would use
+future samples. That is information leakage, the same mistake W1 avoided by splitting by episode.
+\item \emph{Patient-specific normalisation by the limits of stability.} Each position becomes the
+fraction of the distance from the quiet-stance point to the toes (positive) or to the heel
+(negative), so $\pm1$ is the edge of the foot. Velocities are divided by the margin in the
+direction of motion and rescaled by the ratio of CartPole's natural frequency
+(3.97~rad\,s$^{-1}$) to the patient's, $\sqrt{mgh/J}$. The result is multiplied by CartPole's limits
+($0.2095$~rad, $2.4$~m).
+\end{enumerate}
+After step~5, $\theta=\pm0.2095$ means ``COM at the toes or at the heel'' for \emph{every} patient,
+whatever their height, foot or lean. This is the input alignment that lets W1--W5 models be
+reused, and it is the analogue of resolution and intensity normalisation in imaging. On eight
+consumer-grade trials, preprocessing lowered the RMS sway error from \preSwayRaw$^\circ$ to
+\preSwayProc$^\circ$ and the COP error from \preCopRaw{} to \preCopProc~cm (Fig.~\ref{fig:prep}).
+The ``raw'' ablation feeds the encoder, gyroscope and insole values directly, with global z-scores.
 
-\textbf{X-ray contrast normalisation.} Exposure varies between radiographs (tube current,
-patient size, detector). Each image is first stretched between its 1st and 99th intensity
-percentiles, which removes global exposure differences without being affected by burned-in text
-or markers. Contrast-limited adaptive histogram equalisation (CLAHE, clip limit 0.01)
-\cite{pizer1987} then enhances local contrast, the standard enhancement for chest radiographs
-that makes subtle opacities more visible. Finally the images are standardised with the mean and
-standard deviation of the \emph{training} images. All the statistics are computed on the training
-split only.
+\figc{\textwidth}{fig_preprocessing}{Medical-specific preprocessing on a consumer-grade device.
+(a) The raw encoder carries an unknown zero offset that the calibration second removes. (b) The
+insole loses samples (zeros); the processed COP holds the last valid value and is filtered
+causally. (c) RMS error against the true sway and COP over eight trials.}{fig:prep}
 
-\textbf{Anatomy-preserving augmentation.} Generic augmentation for natural images (horizontal
-flips, large rotations, aggressive crops) produces images that cannot occur in practice. A
-flipped chest radiograph shows the heart on the right (dextrocardia), and a $30^\circ$ rotation
-corresponds to no real positioning. Our medical augmentation only simulates acquisition
-variability: rotation within $\pm10^\circ$ (patient rotation), translation within $\pm6\%$ and
-scaling between 0.92 and 1.08 (positioning and distance to the detector), and brightness and
-contrast changes within $\pm10\%$ (exposure). Padding uses the darkest value of the image, as a
-collimated border would. Fig.~\ref{fig:data} shows examples.
+\textbf{Class imbalance.} Pre-fall windows are only 1.3\% of the data. We compare three options:
+\begin{itemize}
+\item a class-weighted loss ($w_+=n_-/n_+$), the W1/W2 practice;
+\item no balancing;
+\item synthetic pre-fall windows from a conditional WGAN-GP whose critic starts from the W5 critic,
+four times the real positives.
+\end{itemize}
+Training uses every positive and one negative window in four, since consecutive windows overlap by
+15 of 16 steps. Validation and test use every window.
 
-\textbf{Class imbalance.} The binary cross-entropy is weighted with
-$w_+=n_{\rm normal}/n_{\rm pneumonia}\approx0.35$, so that both classes contribute equally, which
-is the Workshop~2 recipe with the roles of the classes inverted. Two alternatives are compared in
-the ablations: no balancing, and balancing with synthetic \emph{normal} radiographs from a
-WGAN-GP (the Workshop~5 technique).
+\textbf{Medical-specific augmentation.} The augmentation must keep the windows physiologically
+possible. It combines:
+\begin{itemize}
+\item an \emph{anthropometric time warp} of $\pm$5\%, since the pendulum's time constant scales
+with $\sqrt{h}$, applied with the last step fixed so the window stays past-only;
+\item a $\pm$5\% amplitude scale, standing for the error of the intake measurement of foot length;
+\item sensor noise at consumer-grade level.
+\end{itemize}
+The negative control is the \emph{generic} augmentation that was harmless in CartPole: a random
+left--right flip plus large noise. For a foot, a flip turns a backward fall into an impossible
+forward one with a wrong label.
 
-\textbf{Annotation quality.} The labels come from the original study, where two expert physicians
-graded every image and a third checked the evaluation set \cite{kermany2018}. Given the reader
-variability reported for paediatric radiographs \cite{neuman2012}, we treat the labels as a noisy
-reference and avoid claims of precision beyond what the confidence intervals support.
+\subsection{Models and Training Protocol}
+\textbf{Fall predictors.} The W2 \texttt{FailurePredictor} is reused \emph{as is}: input layout,
+the W2 scaler and \mainParams{} parameters. We train it with Adam ($10^{-3}$), mini-batches of 512,
+gradient clipping and early stopping on validation AUPRC (patience 3, at most 12 epochs). Each run
+takes about \mainTrainTime{} minutes on two CPU cores. The design (W2 initialisation) and the
+scratch baseline use three seeds; ablations use seed 42. Two thresholds are fixed on validation:
+\begin{itemize}
+\item the F1 optimum (\thrFone);
+\item a ``safety-first'' threshold with window-level sensitivity $\geq0.90$ (\thrSensHi).
+\end{itemize}
+The test cohort is used only once.
 
-\figc{\textwidth}{fig-w6-data}{Data and preprocessing. Rows 1--2: four normal and four pneumonia
-training radiographs before and after percentile stretching and CLAHE. Row 3 (left): the same
-radiograph at the three resolutions used. Rows 3--4 (right): four draws of the medical augmentation
-(anatomy preserved) and of the generic augmentation (flips move the heart to the right).}{fig:data}
+\textbf{Controllers.} The RL agents observe the 4-D CartPole-coordinate state and receive, every
+20~ms while the patient stands,
+\begin{equation}
+r=1-0.1\,(\tau/50)^2-0.1\,((\tau-\tau_{prev})/50)^2 .
+\end{equation}
+The $+1$ is CartPole's reward, and the two penalties express assist-as-needed and comfort. A fall
+ends the episode. Each training episode simulates 16 patients drawn from the training cohort for
+8~s, which is domain randomisation \cite{tobin2017}. Model selection uses a validation score that
+penalises falls (100 per trial), mean torque and torque rate on the validation cohort.
 
-\subsection{Models}
-\textbf{PneumoCNN (main classifier).} Four convolutional blocks, each [Conv$3\times3$--BN--ReLU]$\times2$
-followed by $2\times2$ max pooling (16, 32, 64 and 128 channels), global average pooling, dropout
-0.3 and a linear output (one logit). It has \paramsMain{} parameters, deliberately small for
-4.7~k training images and a CPU budget.
+The DQN keeps the selected W3 recipe: Adam $10^{-3}$, $\gamma=0.99$, Huber loss, a target network
+updated every 500 steps, and 50 episodes, i.e.\ about 260k transitions. For transfer,
+$\varepsilon$ starts at 0.3, so the agent begins from its CartPole behaviour; from scratch it
+starts at 1.0. PPO \cite{schulman2017} uses a Gaussian policy over continuous torque, a separate
+value network (64--64 tanh), GAE ($\lambda=0.95$), clip 0.2 and 60 updates.
 
-\textbf{W4 transfer: convolutional autoencoder.} The same encoder followed by a mirrored decoder
-(bilinear up-sampling and convolutions) is trained for 20 epochs to reconstruct the training
-radiographs, without labels. As in Workshop~4, the autoencoder learns the structure of the data
-before any label is seen. Its encoder then initialises PneumoCNN, either \emph{frozen}, so that only
-the linear head is trained (feature reuse, strategy~a), or \emph{fine-tuned} end to end (hybrid,
-strategy~c). Pre-training on the target domain itself is the medical-specific pre-training that
-Raghu \emph{et al.} recommend over generic ImageNet features \cite{raghu2019}. A second autoencoder,
-trained on \emph{normal} radiographs only, transfers the Workshop~4 anomaly detector. Its
-reconstruction error is the pneumonia score, mapped to a probability with Platt scaling fitted on
-validation.
+The PD baseline's gains were grid-searched on the training cohort, giving $K=\pdK\,mgh$ and
+$D=\pdD\,mgh$\,s. The risk-gated PD switches the same PD on only while the fine-tuned LSTM's risk
+exceeds its F1 threshold, and keeps it on for 0.5~s after the last alarm.
 
-\textbf{W2 transfer: Row-LSTM.} To test whether the Workshop~2 weights carry any useful
-computation, the image is read as a sequence of 64 rows from top to bottom (architecture
-modification, strategy~b). A trainable linear adapter with layer normalisation maps each
-64-pixel row to the 5 input channels the LSTM expects. The two LSTM layers (64 units) are copied
-from \path{checkpoints/workshop2/model_best.pt}, and a new linear head reads the last hidden
-state. Four variants separate the effect of the weights from that of the architecture: W2
-weights frozen, W2 weights fine-tuned, random weights frozen (control) and random weights
-trained (architecture only).
+\subsection{Transfer Results for Fall Warning: What Worked and What Did Not}
+\label{sec:transferres}
+Figure~\ref{fig:transfer} and Table~\ref{tab:master} compare every fall-warning method on the
+\nPatTest{} test patients. Figure~\ref{fig:training} shows the training curves.
 
-\textbf{W5 transfer: X-ray WGAN-GP.} The Workshop~5 DCGAN layout in 2-D: a generator from 128-D
-noise through transposed convolutions to $64\times64$ with $\tanh$, and a critic with strided
-convolutions and LeakyReLU without batch normalisation. It is trained with the Workshop~5 WGAN-GP
-objective ($\lambda=10$, five critic steps per generator step, Adam $10^{-4}$, $\beta=(0,0.9)$) on
-the \nNormalTrain{} normal training radiographs, for \ganEpochs{} epochs (\ganUpdates{} generator
-updates). Synthetic normals are added to the training set until the two classes are equal in size.
+\figc{\textwidth}{fig_transfer}{Fall warning on the test cohort. Left: AUPRC (precision--recall
+area; the positive rate is \posRateTest\%). Right: share of falls preceded by an alarm at least
+200~ms in advance, at the validation F1 threshold. Bars with error bars are means $\pm$ standard
+deviation over three seeds.}{fig:transfer}
 
-\textbf{W1 transfer: classical models.} Logistic regression, random forest and gradient boosting
-are trained on the 784 pixels of the 28~px images with the Workshop~1 protocol: class weighting,
-validation thresholds and PR-AUC reporting.
+\figc{0.92\textwidth}{fig_training}{Validation AUPRC per epoch of the W2 LSTM initialised from
+CartPole (fine-tuned) or at random, three seeds each. (a) Full training cohort; the frozen-encoder
+run is also shown. (b) Only 16 training patients; the blue run fine-tunes with a 10$\times$ smaller
+learning rate.}{fig:training}
 
-\subsection{Training and Selection Protocol}
-Every supervised network uses the Workshop~2 recipe: AdamW (learning rate $10^{-3}$, weight decay
-$10^{-4}$), a cosine schedule over at most 30 epochs, batch size 64, gradient clipping at 1.0 and
-early stopping with patience 8 on the validation ROC-AUC. The two main designs (fine-tuned
-autoencoder initialisation and training from scratch) are trained with seeds 42, 7 and 99. The
-design with the higher mean validation AUC is selected, and then its seed with the highest
-validation AUC. The test set plays no part in either choice. Ablations and secondary transfers use
-seed 42 and are compared with the seed-42 run of the main design, so that each comparison is
-paired. All computations ran on a CPU (two cores).
+\textbf{W2, zero-shot: partial transfer, wrong horizon.} Used unchanged, the CartPole LSTM already
+ranks windows well. Its test AUROC is \LstmZeroshotAUROC{}, far above chance, so the
+normalisation did align the inputs. Its AUPRC is only \LstmZeroshotAUPRC{} (bootstrap 95\% CI
+\LstmZeroshotCIlo--\LstmZeroshotCIhi). Its default threshold (\zeroThrWtwo, chosen on CartPole) is
+useless on patients, and even at a validation-chosen threshold it warns only \LstmZeroshotUseful{}
+of falls 200~ms ahead. The median lead time is \LstmZeroshotLead~s. The model inherited its
+source task: W2 was trained to fire five steps (0.1~s) before a failure, not 0.5~s.
 
-\subsection{Transfer Results: What Worked and What Did Not}
-Table~\ref{tab:transfer} and Fig.~\ref{fig:transfer} report every transfer on the test set, and
-Fig.~\ref{fig:training} shows the training curves.
+\textbf{W2, frozen encoder (feature reuse): not enough.} Training only the MLP head on the frozen
+CartPole LSTM gives AUPRC \LstmFrozenSFourTwoAUPRC{}. That is better than zero-shot but well below
+full fine-tuning, with \LstmFrozenSFourTwoFA{} false alarms per hour. The CartPole features encode
+``approaching a limit'', but not the slower, noisier and asymmetric dynamics of a body.
 
-\begin{table*}[!t]
-\caption{Domain-Transfer Results on the PneumoniaMNIST Test Set (624 Images). Val.\ AUC: Validation ROC-AUC (Used for Selection); Sens./Spec.: at the Youden Threshold Chosen on Validation; Acc.: Accuracy at $t=0.5$ (MedMNIST Convention); ECE: Expected Calibration Error. Three-Seed Designs: Mean $\pm$ Std}
-\label{tab:transfer}
-\centering
-\setlength{\tabcolsep}{4pt}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{llp{0.12\textwidth}cccccccc}
-\hline
-\textbf{Src.} & \textbf{Model} & \textbf{Strategy} & \textbf{Seeds} & \textbf{Val.\ AUC} & \textbf{Test AUC} & \textbf{PR-AUC} & \textbf{Sens.} & \textbf{Spec.} & \textbf{Acc.} & \textbf{ECE} \\ \hline
-\input{../runs/workshop6/generated/tab_transfer.tex}
-\end{tabular}}
-\end{table*}
+\textbf{W2, fine-tuned (hybrid): the main design.} Initialising from W2 and training every layer
+gives AUPRC \LstmFinetuneAUPRC$\pm$\LstmFinetuneAUPRCsd{} over three seeds, against
+\LstmScratchAUPRC$\pm$\LstmScratchAUPRCsd{} from random initialisation. The difference is small and
+the bootstrap intervals overlap (seed 42: \LstmFinetuneSFourTwoCIlo--\LstmFinetuneSFourTwoCIhi{}
+against \LstmScratchSFourTwoCIlo--\LstmScratchSFourTwoCIhi). With 160 training patients the target
+data are abundant enough that the initialisation hardly matters. Fine-tuning converges faster,
+though: its first-epoch validation AUPRC is \JumpFt{} against \JumpSc{} (Fig.~\ref{fig:training}a).
 
-\figc{\textwidth}{fig-w6-transfer}{Test ROC-AUC of every transfer strategy, coloured by the
-source workshop (grey: W1, orange: W2, blue: W4, green: W5). Dots: individual seeds of the
-three-seed designs. Red lines: published MedMNIST~v2 baselines on the same test images
-\cite{yang2023}.}{fig:transfer}
+\textbf{Scarce patients: a jump-start, not a higher ceiling.} Pilot clinical studies rarely have
+160 patients, so we repeated the comparison with only 16 training patients (10\%). Transfer
+learning is usually judged by three effects: the jump-start (performance before much training),
+the time to reach a given level, and the final performance.
+\begin{itemize}
+\item \emph{Jump-start.} With the W2 initialisation the validation AUPRC after one epoch is
+\JumpFtLow, against \JumpScLow{} from scratch (Fig.~\ref{fig:training}b). With the full cohort it
+is \JumpFt{} against \JumpSc{} (Fig.~\ref{fig:training}a).
+\item \emph{Final performance.} The fine-tuned runs plateau early: two of the three seeds stop after
+a few epochs. The scratch runs keep improving for 20--28 epochs and end higher. The test AUPRC is
+\LowFtAUPRC$\pm$\LowFtAUPRCsd{} for the fine-tuned runs against \LowScAUPRC$\pm$\LowScAUPRCsd{}
+from scratch.
+\item \emph{Gentler fine-tuning.} A 10$\times$ smaller learning rate, the usual remedy, does not
+change the picture (\LowFtLrAUPRC).
+\end{itemize}
+The CartPole weights place the model in a good but narrow basin: they encode a 0.1~s horizon and
+symmetric limits, and leaving that basin needs more data than 16 patients provide. In this task the
+value of weight transfer is a fast, usable start, which matters when a model must be trained
+quickly or monitored from the first session. It is not a better final model.
 
-\figc{\textwidth}{fig-w6-training}{Training curves. (a) Autoencoder pre-training (W4 technique):
-reconstruction MSE. (b) Validation AUC of the CNN with autoencoder initialisation and from scratch
-(three seeds each). (c) Validation AUC of the four Row-LSTM variants (W2 weights). (d) Wasserstein
-estimate and gradient penalty of the X-ray WGAN-GP (W5 technique).}{fig:training}
+\textbf{W1: the method transfers, the trained models do not.} The W1 classifiers trained on
+CartPole and applied zero-shot are poor (AUPRC \WOneLrZeroshotAUPRC--\WOneGbZeroshotAUPRC). Retrained
+on the patients with the W1 protocol, the tree ensembles are strong: random forest
+\WOneRfRetrainedAUPRC{} and gradient boosting \WOneGbRetrainedAUPRC{}. They come within about 0.015
+AUPRC of the LSTM. They raise many more false alarms, however: \WOneRfRetrainedFA{} and
+\WOneGbRetrainedFA{} per hour against \LstmFinetuneFA{} for the LSTM, at similar sensitivity. The
+engineered margins and times-to-limit of W1 are, after normalisation, exactly the biomechanical
+quantities that matter (distance to the edge of the foot and how fast it is being approached).
 
-\textbf{W4 pre-training with fine-tuning worked best.} Fine-tuning the CNN from the autoencoder initialisation gives a test AUC of
-\aucAE{}~$\pm$~\aucstdAE{} over three seeds. Training the same CNN from scratch with the Workshop~2
-recipe gives \aucScratch{}~$\pm$~\aucstdScratch. The from-scratch design is also slightly better
-on validation (mean AUC \designScratchVal{} against \designAEVal), so the selection protocol
-chooses it, and its seed~\selSeed{} becomes the selected model. The difference between the two
-designs is within the spread across seeds, and the paired ablation of Section~\ref{sec:ablation}
-confirms it. With 4.7~thousand labelled images and a small network, pre-training on the
-same images without labels adds nothing measurable. It does make the probabilities \emph{worse}
-calibrated (ECE 0.068 against 0.042 on average). This is the central finding of the transfer study.
-What transferred from CartPole to radiographs is the \emph{method} (the training recipe, the
-leakage-free protocol, the validation thresholds and the class weighting), not the weights. Both
-CNN designs nevertheless exceed every published ResNet on this test set.
+\textbf{W4: an unsupervised monitor is not a warning system.} The CartPole $\beta$-VAE does not
+recognise abnormal human balance zero-shot (AUROC \WFourVaeZeroshotAUROC). Fine-tuned on normal
+standing, it reaches AUROC \WFourVaeFinetuneAUROC{} but AUPRC only \WFourVaeFinetuneAUPRC{}, with
+\WFourVaeFinetuneFA{} false alarms per hour. As in W4, ``unusual'' is not the same as
+``dangerous'': every large but safe perturbation is unusual. The monitor still has a role, because
+it needs no fall labels. It can flag sensor faults or a patient whose balance is drifting from their
+own baseline.
 
-\textbf{Feature reuse alone did not work.} With the pre-trained encoder frozen, so that only the
-linear head is trained on the 128 pooled features, the CNN reaches test AUC \aucAEFrozen{}, below
-the classical models on raw pixels. This matches Workshop~4. Features learned to
-\emph{reconstruct} an image encode its dominant sources of variation (exposure, positioning,
-patient size, rib and diaphragm edges) rather than the subtle opacities that separate the classes,
-so the label-free code is a good starting point for fine-tuning but a poor final representation.
-
-\textbf{The W2 weights carry transferable computation, but no advantage.} With the LSTM frozen, the
-Row-LSTM reaches test AUC \aucRowFrozen{}, while a frozen LSTM with \emph{random} weights reaches
-only \aucRowRandom. Both variants train the same adapter and head, so the difference of
-\(\approx\)0.09 is entirely due to the CartPole weights. The recurrent dynamics learned on cart-pole
-trajectories integrate a sequence of image rows better than random recurrences do. It is the only
-case in this study where weights trained on CartPole transfer measurably. The advantage
-disappears, however, once the LSTM is trained. The fine-tuned W2 weights (\aucRowFinetune) and a
-randomly initialised Row-LSTM (\aucRowScratch) end at the same AUC, and both remain well below the
-CNN, because reading an image as 64 independent rows discards the two-dimensional structure that
-convolutions exploit. This mirrors the conclusion of Raghu \emph{et al.} \cite{raghu2019} for ImageNet
-weights: a pre-trained initialisation gives little benefit when the target task has enough data
-and the architecture is trained end to end.
-
-\textbf{The W1 protocol transferred well.} The classical models with the Workshop~1 protocol reach
-AUC \aucWoneLR--\aucWoneGB{} with 784 raw pixels and no deep learning, comparable to the published
-ResNet-18 at the same resolution. The protocol (stratified, leakage-free splits, class weighting,
-thresholds on validation) transfers as is, but the hand-crafted CartPole features do not.
-
-\textbf{The W4 anomaly detector failed.} An autoencoder trained only on normal radiographs
-reconstructs pneumonia images just as well. Its test AUC is \aucAnomaly, close to chance. In
-CartPole, pre-failure states were rare and extreme, so they sat outside the manifold of safe states.
-Here pneumonia is the \emph{majority} class, and its radiographic signs are low-frequency
-opacities, which an autoencoder reconstructs easily. The reconstruction error is dominated by bone
-edges and acquisition differences rather than by disease. ``Disease = anomaly'' is therefore not a
-transferable assumption for this task.
-
-\textbf{The W5 synthetic data were neutral.} After \ganEpochs{} epochs the X-ray WGAN-GP produces recognisable chest radiographs, with ribs,
-spine, lung fields and diaphragm (Fig.~\ref{fig:gan}). Its Wasserstein estimate falls steadily, as
-in Workshop~5 (Fig.~\ref{fig:training}d). The images are grainy, however, and their mottled texture
-resembles an interstitial pattern. In the feature space of the selected classifier their Fr\'echet
-distance to the real normal test images is \ganFD, against \ganFDfloor{} between real training and
-test normals. The classifier gives them a mean probability of pneumonia of \ganMeanP{} (median \ganMedianP).
-\ganBelowHalf\% fall below $t=0.5$, but only \ganNormal\% fall below the validation Youden
-threshold at which real normal radiographs are recognised. The synthetic ``normals'' are thus partly
-mislabelled from the model's point of view, which is the label-consistency problem of Workshop~5
-again. Used to
-balance the classes, they leave the test AUC unchanged (\ablBalgan{} against \ablFull{} for the
-paired run). Only calibration improves (ECE \ablBalganECE{} against \ablFullECE), because the
-balanced training set no longer needs a class weight.
-
-\figc{\textwidth}{fig-w6-gan}{W5 transfer: real normal training radiographs (top) and samples of the
-X-ray WGAN-GP after \ganEpochs{} epochs (middle) and after one epoch (bottom), all after the same
-preprocessing.}{fig:gan}
-
-
+\textbf{W5: synthetic pre-fall windows.} The W5 critic, a monitor of CartPole sensor windows, gives
+the conditional WGAN-GP of pre-fall windows a clear head start. The generator is new in both runs, and
+only the critic starts from W5. The Fr\'echet distance to real validation pre-fall windows, measured in
+W2 feature space, is \ganFDfirstWfive{} after 250 generator updates against \ganFDfirstScratch{} with a
+critic trained from scratch, and \ganFDmidWfive{} against \ganFDmidScratch{} after 500. After 2,500
+updates the two runs end at a similar distance (best FD \ganFDWfive{} against \ganFDScratch; the floor,
+real training against real validation windows, is \ganFDfloor). The FD fluctuates by about 0.1 between
+checks, so the gap at the end is within noise. Once again the transferred weights speed up training but
+do not clearly raise the ceiling. Training the predictor on these synthetic pre-falls is analysed in the
+ablations (Section~\ref{sec:ablation}).
 
 %% ======================================================================
 \section{Medical Evaluation}
 \label{sec:eval}
+\subsection{Master Comparison Table}
+Table~\ref{tab:master} is the comprehensive comparison the brief asks for: every fall-warning
+method of W1--W6 on the same \nPatTest{} test patients (\nWinTest{} windows, \posRateTest\%
+positive), at two clinically motivated operating points chosen on validation. The best AUPRC is in
+bold. Three groups are clear:
+\begin{itemize}
+\item \emph{methods that transfer well}: the fine-tuned W2 LSTM and the retrained W1 tree
+ensembles;
+\item \emph{methods that transfer partially}: the zero-shot and frozen LSTM, and the fine-tuned
+VAE monitor;
+\item \emph{methods that fail on the medical data}: the zero-shot W1 classifiers and the zero-shot
+VAE.
+\end{itemize}
+The original-domain CartPole results are in Table~\ref{tab:original}.
+
 \begin{table*}[!t]
-\caption{Clinical Metrics of the Selected Model on the Test Set at Four Operating Points Chosen on Validation (95\% Bootstrap Confidence Intervals, 2,000 Resamples). FN/FP: Missed Pneumonias / False Alarms out of 390 Pneumonia and 234 Normal Radiographs}
-\label{tab:operating}
+\caption{Master Results Table (Test Cohort, \nPatTest{} Patients). Window-Level Sensitivity,
+Specificity, PPV and NPV at the Validation F1 Threshold and at the ``Safety-First'' Threshold
+(Validation Sensitivity $\geq0.90$, Columns Marked $\dagger$); Event-Level Share of Falls Warned
+$\geq$200~ms Ahead, Median Lead Time and False Alarms per Hour at the F1 Threshold. Three-Seed
+Designs: Mean $\pm$ Std (Other Columns: Mean).}
+\label{tab:master}
 \centering
-\setlength{\tabcolsep}{3.5pt}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lccccccccc}
+\begin{tabular}{lllcccccccccccc}
 \hline
-\textbf{Operating point} & \textbf{Thr.} & \textbf{Sensitivity} & \textbf{Specificity} & \textbf{PPV} & \textbf{NPV} & \textbf{F1} & \textbf{Acc.} & \textbf{FN} & \textbf{FP} \\ \hline
-\input{../runs/workshop6/generated/tab_operating.tex}
+\textbf{Src} & \textbf{Method} & \textbf{Strategy} & \textbf{AUROC} & \textbf{AUPRC} & \textbf{Sens} & \textbf{Spec} & \textbf{PPV} & \textbf{NPV} & \textbf{Sens$^\dagger$} & \textbf{Spec$^\dagger$} & \textbf{PPV$^\dagger$} & \textbf{Warned} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
+\input{../runs/workshop6/generated/tab_predictors.tex}
 \end{tabular}}
 \end{table*}
 
+\figc{0.92\textwidth}{fig_roc_pr}{Test ROC (log false-positive axis) and precision--recall curves.
+With 1.3\% positives the PR curve separates methods that look alike on the ROC.}{fig:rocpr}
+
+\subsection{Discrimination and Operating Points}
+The fine-tuned LSTM (seed 42, the model used in the rest of the evaluation) reaches test AUROC
+\LstmFinetuneSFourTwoAUROC{} and AUPRC \LstmFinetuneSFourTwoAUPRC{} (95\% patient-level bootstrap CI
+\LstmFinetuneSFourTwoCIlo--\LstmFinetuneSFourTwoCIhi). At the validation F1 threshold (\thrFone),
+the window-level metrics are:
+\begin{itemize}
+\item sensitivity \LstmFinetuneSFourTwoSens{} and specificity \LstmFinetuneSFourTwoSpec;
+\item PPV \LstmFinetuneSFourTwoPPV{} and NPV \LstmFinetuneSFourTwoNPV.
+\end{itemize}
+At the event level, which is what a therapist experiences:
+\begin{itemize}
+\item \LstmFinetuneSFourTwoUseful{} of the falls are warned at least 200~ms ahead;
+\item the median lead time is \LstmFinetuneSFourTwoLead~s;
+\item there are \LstmFinetuneSFourTwoFA{} false alarms per hour of standing.
+\end{itemize}
+The ``safety-first'' threshold (\thrSensHi) trades a few more alarms for sensitivity: window
+sensitivity \LstmFinetuneSFourTwoSensHi, \LstmFinetuneSFourTwoUsefulHi{} of falls warned in time,
+\LstmFinetuneSFourTwoFAHi{} false alarms per hour.
+
+The window-level sensitivity understates the clinical one. The label covers the last 0.5~s before a
+fall, and an alarm only has to start inside that window, not cover all of it. That is why the
+event-level numbers matter more for the clinic.
+
+\textbf{Threshold analysis.} Table~\ref{tab:sweep} and Fig.~\ref{fig:threshold} give the full
+trade-off. Lowering the threshold to 0.5 warns of every fall with a median lead of 0.66~s, but
+costs about 200 false alarms per hour, more than three per minute. No therapist would tolerate that
+rate. At 0.98 the false alarms drop to about 18 per hour and 94\% of falls are still warned in time.
+The operating point is therefore a clinical choice between a missed fall (the harness is the last
+line of defence) and alarm fatigue. We recommend that each site set it from this table during
+commissioning, as part of the PCCP of Section~\ref{sec:deploy}.
+
 \begin{table}[!t]
-\caption{Simulated Local Re-Validation: Operating Points Chosen on One Half of the Test Set and Evaluated on the Other (Mean [95\% Range] over \locReps{} Random Stratified Splits, Both Directions)}
-\label{tab:local}
+\caption{Threshold Analysis of the Fine-Tuned LSTM (Test Cohort): Window-Level and Event-Level Metrics}
+\label{tab:sweep}
 \centering
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lccccc}
+\begin{tabular}{ccccccccc}
 \hline
-\textbf{Operating point} & \textbf{Thr.} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} \\ \hline
-\input{../runs/workshop6/generated/tab_local.tex}
+\textbf{Thr.} & \textbf{Sens} & \textbf{Spec} & \textbf{PPV} & \textbf{NPV} & \textbf{Falls warned} & \textbf{Warned $\geq$200 ms} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
+\input{../runs/workshop6/generated/tab_sweep.tex}
 \end{tabular}
 \end{table}
 
-\figc{\textwidth}{fig-w6-roc}{(a) ROC and (b) precision-recall curves on the test set for the
-selected model and three transferred comparators. Red markers: the four operating points of the
-selected model chosen on validation. Dashed line in (b): test prevalence.}{fig:roc}
+\figc{0.92\textwidth}{fig_threshold}{Threshold analysis of the fine-tuned LSTM. (a) Window-level
+sensitivity, specificity, PPV and NPV. (b) Event level: share of falls warned (at all, and at least
+200~ms ahead) and false alarms per hour (log scale), with the two validation operating points.}{fig:threshold}
 
-\figc{\textwidth}{fig-w6-threshold}{Threshold analysis. (a) Sensitivity, specificity, PPV and NPV
-of the selected model on the test set as a function of the decision threshold; vertical lines:
-thresholds chosen on validation. (b) PPV (solid) and NPV (dashed) recomputed with Bayes' rule for
-other prevalences of pneumonia, for three operating points; vertical lines: test and training
-prevalence.}{fig:threshold}
+\textbf{Calibration and decision curve.} The class-weighted loss inflates the probabilities: the
+ECE is \eceRaw{} and the reliability curve lies below the diagonal (Fig.~\ref{fig:calib}).
+Platt scaling fitted on \emph{validation} brings the ECE to \ecePlatt{} and the Brier score from
+\brierRaw{} to \brierPlatt{} without changing the ranking. If the probability is shown to a
+clinician or used as a risk score, the recalibrated version must be used. The decision curve
+\cite{vickers2006} shows a positive net benefit, above both ``alarm always'' and ``alarm never'',
+over the whole range of threshold probabilities examined (\dcaLo--\dcaHi). A deliberately
+conservative therapist who would act only when the risk exceeds 50\% still gains from the model.
+With the as-trained, inflated probabilities the net benefit turns negative above $p_t\approx0.55$,
+which is one more reason to recalibrate.
 
-\begin{table}[!t]
-\caption{Prevalence-Adjusted Predictive Values (Bayes' Rule with the Test Sensitivity and Specificity of Each Operating Point)}
-\label{tab:prevalence}
-\centering
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{lcccccc}
-\hline
-& \multicolumn{2}{c}{\textbf{Youden}} & \multicolumn{2}{c}{\textbf{Screening}} & \multicolumn{2}{c}{\textbf{Confirmatory}} \\
-\textbf{Prev.\ (\%)} & \textbf{PPV} & \textbf{NPV} & \textbf{PPV} & \textbf{NPV} & \textbf{PPV} & \textbf{NPV} \\ \hline
-\input{../runs/workshop6/generated/tab_prevalence.tex}
-\end{tabular}
-\end{table}
+\figc{0.92\textwidth}{fig_calibration}{(a) Reliability diagram of the fine-tuned LSTM, as trained
+and after Platt recalibration on validation. (b) Decision curve (net benefit against the threshold
+probability).}{fig:calib}
 
-\figc{\textwidth}{fig-w6-calibration}{(a) Reliability diagram of the selected model on the test
-set, before and after temperature scaling fitted on validation. (b) Decision curve: net benefit of
-treating according to the model, of treating every child and of treating none, as a function of
-the threshold probability $p_t$ at which a clinician would treat.}{fig:calibration}
+\subsection{Comparison With Published Benchmarks and Clinical Rules}
+\label{sec:compare}
+The XcoM rule of Hof \emph{et al.} is the clinically interpretable baseline. It warns of every fall
+(\HeurXcomUseful{} at least 200~ms ahead) but at AUPRC \HeurXcomAUPRC{} and \HeurXcomFA{} false
+alarms per hour, about eight times more than the LSTM. Its weakness is instructive: XcoM tells us
+whether the body is \emph{currently} recoverable, but not whether the patient's own (delayed,
+saturating) muscles will recover it. The learned model adds patient-specific dynamics.
+
+Published pre-impact detectors report 95--100\% sensitivity and 92--100\% specificity with
+70--750~ms lead times \cite{hu2016}. Our event-level sensitivity (\LstmFinetuneSFourTwoUseful{}
+within $\geq$200~ms) and median lead (\LstmFinetuneSFourTwoLead~s) fall in that range. A
+specificity of \LstmFinetuneSFourTwoSpec{} per 20~ms window corresponds to \LstmFinetuneSFourTwoFA{}
+false alarms per hour. The comparison is not like-for-like:
+\begin{itemize}
+\item the literature uses simulated falls by young adults against daily activities;
+\item on the public SisFall data, specificity dropped to 78--84\% \cite{ahn2019};
+\item our negatives are perturbed-but-recovered trials, which are much harder;
+\item our falls are simulated too, so neither result is a field result.
+\end{itemize}
+No reader study exists for this task (Section~\ref{sec:published}). The clinical rules in
+Table~\ref{tab:master} are the closest human-interpretable comparators.
+
+\subsection{Balance-Assist Controllers in Closed Loop}
+\label{sec:ctrl}
+Table~\ref{tab:controllers} and Fig.~\ref{fig:controllers} evaluate every controller on the
+\nPatTest{} test patients, with 6 trials each (600 trials). Every controller faced exactly the same
+perturbations and sensor noise, so the differences are paired. Figure~\ref{fig:traj} shows two
+patients, and Fig.~\ref{fig:rltrain} the RL training curves on the validation cohort.
 
 \begin{table*}[!t]
-\caption{Master Comparison on the PneumoniaMNIST Test Set: Published Baselines and Our Domain-Transferred Models (Accuracy, Sensitivity, Specificity, PPV and NPV at $t=0.5$, the MedMNIST Convention; Three-Seed Designs: Mean). Bold: Selected Design. Radiologist Performance Has Not Been Reported for This Test Set (Section~\ref{sec:published})}
-\label{tab:master}
+\caption{Balance-Assist Controllers on the Test Cohort (\nPatTest{} Patients $\times$ 6 Trials, Identical Perturbations). Fall Rate per Trial (Mean $\pm$ Std Over Three Seeds for the 3-Seed Designs), Fall Rate in High-Difficulty Trials, Falls per 100 Perturbations, RMS Sway, Mean $|$Assist Torque$|$, Share of Time With $|\tau|>5$~N\,m, Share of Time at the Torque Limit and RMS Torque Rate.}
+\label{tab:controllers}
 \centering
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{llcccccc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllcccccccc}
 \hline
-\textbf{Method} & \textbf{Source} & \textbf{AUC} & \textbf{Acc.} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} \\ \hline
-\input{../runs/workshop6/generated/tab_master.tex}
-\end{tabular}
+\textbf{Src} & \textbf{Controller} & \textbf{Strategy} & \textbf{Falls/trial} & \textbf{High diff.} & \textbf{/100 pert.} & \textbf{Sway ($^\circ$)} & \textbf{$|\tau|$ (N\,m)} & \textbf{Assist on (\%)} & \textbf{Saturated (\%)} & \textbf{Rate (N\,m/s)} \\ \hline
+\input{../runs/workshop6/generated/tab_controllers.tex}
+\end{tabular}}
 \end{table*}
 
+\figc{\textwidth}{fig_controllers}{Controllers on the test cohort: fall rate per trial, mean
+assist torque and RMS torque rate (log scale). Error bars: standard deviation over three seeds.}{fig:controllers}
+
+\textbf{Published baselines.} Without assistance, \ctrlNoneFall{} of the trials end in a fall
+(\ctrlNoneFallHigh{} at high difficulty). The tuned PD lowers this to \ctrlPdFall{} with a mean
+torque of only \ctrlPdTau~N\,m, and it more than halves the RMS sway (\ctrlPdSway$^\circ$ against
+\ctrlNoneSway$^\circ$). The grid search on the training cohort chose \emph{pure damping}
+($K=\pdK$, $D=\pdD\,mgh$\,s). The patients' own controllers already provide enough stiffness but
+are delayed, so the exoskeleton helps most by damping, since it acts without that delay.
+Gravity compensation does the opposite: it adds stiffness without damping, and the combined loop
+oscillates. Falls rise to \ctrlGravityFall, worse than no assistance. This is the failure Raz
+\emph{et al.} warned about (ankle exoskeletons may hinder balance \cite{raz2024}), and here it
+appears in closed loop.
+
+\textbf{W3 DQN, zero-shot: the policy does not transfer.} The CartPole agent reacts mainly to
+\emph{position}, because a cart must be driven under the pole. The patient needs \emph{damping}.
+As a result its torque has the same sign as the PD's on only \gainDqnTwoZeroshotAgree\% of the
+(sway, velocity) plane. It is also a bang-bang controller. It saturates the actuator at $\pm$50~N\,m all the time, with a mean
+of \ctrlDqnTwoZeroshotTau~N\,m and a torque rate of \ctrlDqnTwoZeroshotRate~N\,m/s, 15 times the
+PD's. The result is \ctrlDqnTwoZeroshotFall{} falls per trial (Fig.~\ref{fig:traj}). A $\pm$10~N
+push is proportionate for a 1~kg cart. A $\pm$50~N\,m torque is not proportionate for a light
+patient (\ctrlDqnTwoZeroshotMassLight{} falls) and only somewhat less harmful for a heavy one
+(\ctrlDqnTwoZeroshotMassHeavy).
+
+\textbf{Fine-tuning and architecture modification.}
+\begin{itemize}
+\item \emph{Fine-tuning with two actions.} Fine-tuning in the simulator lowers the falls to
+\ctrlDqnTwoFinetuneSFourTwoFall{} (W3 initialisation) and \ctrlDqnTwoScratchSFourTwoFall{} (random
+initialisation). Both agents remain bang-bang (rate $>$1,300~N\,m/s), which is clinically
+unacceptable whatever the fall rate.
+\item \emph{A new 5-action head that includes ``no assist''.} This is the change that makes the DQN
+usable. The fine-tuned DQN-5 reaches \ctrlDqnFiveFinetuneFall$\pm$\ctrlDqnFiveFinetuneFallsd{}
+falls per trial over three seeds, and the scratch DQN-5 reaches
+\ctrlDqnFiveScratchFall$\pm$\ctrlDqnFiveScratchFallsd.
+\item \emph{Torque use.} The scratch agents learned the most economical assist-as-needed policy:
+\ctrlDqnFiveScratchTau~N\,m on average, with the assist on only \ctrlDqnFiveScratchOn\% of the
+time. The W3-initialised agents use more torque (\ctrlDqnFiveFinetuneTau~N\,m) and vary more between
+seeds; one seed kept a CartPole-like switching pattern (Fig.~\ref{fig:traj}).
+\item \emph{Freezing the first layer} gives \ctrlDqnFiveFrozenOneSFourTwoFall{} falls.
+\item \emph{Training curves.} The W3 initialisation did not speed up learning
+(Fig.~\ref{fig:rltrain}). Two of the three fine-tuned runs started \emph{worse} than random
+initialisation, at 100\% validation falls, because the new head initially mapped the CartPole
+features to arbitrary torque levels.
+\end{itemize}
+For control, the weight transfer gives no benefit and the architecture modification is essential.
+
+\textbf{Policy gradient (Team~5 angle).} PPO trained stably, with the smoothest learning curves in
+Fig.~\ref{fig:rltrain}, but plateaued at \ctrlPpoScratchFall$\pm$\ctrlPpoScratchFallsd{} falls. Its
+policy map (Section~\ref{sec:ctrlxai}) explains why: it learned a virtual \emph{spring}
+($\partial\tau/\partial\theta=\gainPpoScratchSFourTwoTh$, $\partial\tau/\partial\dot\theta=
+\gainPpoScratchSFourTwoOm$ in CartPole units) rather than the damper that the PD search found
+best. With our budget of 60 updates, the Gaussian policy settled in this local optimum.
+
+\textbf{Hybrid assist-as-needed.} The risk-gated PD switches the tuned PD on only when the
+fine-tuned LSTM's risk exceeds a validation-tuned threshold. It gives \ctrlRiskGatedPdFall{} falls
+with \ctrlRiskGatedPdTau~N\,m, i.e.\ 32\% less torque than the always-on PD, with the assist on
+\ctrlRiskGatedPdOn\% of the time against \ctrlPdOn\%. The paired difference against the PD is
+\pairRiskGatedPd{} falls per trial (95\% CI \pairRiskGatedPdLo{} to \pairRiskGatedPdHi). This is the
+trade-off a therapist faces: fewer falls, or more unassisted practice. The gating threshold had to
+be far below the alarm threshold. An alarm only needs to come 0.5~s before the fall, which is too
+late to start helping.
+
+\textbf{Summary.} No learned controller beats the tuned PD in this simulator. The best DQN-5 seed
+is \pairDqnFiveFinetuneSSeven{} falls per trial worse (CI \pairDqnFiveFinetuneSSevenLo{} to
+\pairDqnFiveFinetuneSSevenHi). Reinforcement learning still reduces the falls by 55--86\% relative
+to no assistance (PPO to the best DQN-5 seed) without being told what a damper is. A simple, physically motivated controller is
+a strong baseline, and any learned controller must be compared against it before it is considered
+for clinical use.
+
+\figc{\textwidth}{fig_trajectories}{Two test patients in a high-difficulty trial (grey: platform
+acceleration). Top: sway angle; bottom: assist torque. The zero-shot CartPole agent (yellow)
+saturates the torque and topples both patients. The tuned PD (black) damps the response with small
+torques. The DQN-5 (orange) avoids the falls with a switching pattern. PPO (purple) fails for the
+patient with weakness.}{fig:traj}
+
+\figc{0.92\textwidth}{fig_rl_training}{Validation fall rate and mean assist torque during RL
+training (three seeds per design). The W3 initialisation gives no head start: two of the three
+fine-tuned DQN-5 runs start at 100\% falls.}{fig:rltrain}
+
+\subsection{Adversarial Stress Test (W5 GAN as an Adversarial Agent)}
+\label{sec:stress}
+Random perturbations measure average performance. A safety case needs the \emph{worst
+realistic} case. The stress test has three parts:
+\begin{enumerate}
+\item A WGAN-GP was trained on 20,000 perturbation waveforms of four families used in balance
+training: biphasic, trapezoidal, slip-like and double pulses. Its critic started from the W5 critic
+(\pertCopied{} tensors copied; the first convolution reads 1 channel instead of 9, an architecture
+modification). The generator is new: the W5 generator perturbs a state history and has no waveform
+decoder.
+\item For each controller, a cross-entropy-method adversary \cite{deboer2005} searched the
+generator's latent space for the waveform that maximises falls on the \emph{validation} patients
+(8 iterations of 24 candidates).
+\item The waveform it found was replayed once on the \emph{test} patients.
+\end{enumerate}
+All candidates are constrained to a 1.5~m\,s$^{-2}$ peak and zero net velocity change, so the
+adversary can only change the shape and timing of a moderate push. We compare it with 32 random
+library waveforms under the same constraints and with an adversary that searches the raw waveform
+directly. This is the adversarial-agent idea of W5 and of RARL \cite{pinto2017}, used here for testing rather
+than training.
+
 \begin{table}[!t]
-\caption{Hidden-Stratification Audit of the Selected Model (Test Set, Youden Threshold). Exposure and Contrast Terciles Use Cut Points from the Training Images; Clusters: $k$-Means ($k=4$) in the Model's 128-D Feature Space Fitted on Training Images}
-\label{tab:subgroups}
+\caption{Adversarial Stress Test on the Test Cohort (One Perturbation of 1.5~m\,s$^{-2}$ Peak, Zero Net Velocity Change). Fall Rate Under Random Library Perturbations (Mean and Worst of 32), the GAN-Latent Adversary and the Raw-Waveform Adversary; Realism of the Adversarial Waveforms: Percentile of Their Critic Score Among 4,000 Real Library Waveforms.}
+\label{tab:stress}
 \centering
-\setlength{\tabcolsep}{2.5pt}
-\begin{tabular}{lccccccc}
+\begin{tabular}{lcccccc}
 \hline
-\textbf{Stratum} & \textbf{$n$} & \textbf{Prev.\%} & \textbf{AUC} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} \\ \hline
-\input{../runs/workshop6/generated/tab_subgroups.tex}
+\textbf{Controller} & \textbf{Random} & \textbf{Worst random} & \textbf{GAN adv.} & \textbf{Raw adv.} & \textbf{Realism GAN (pct.)} & \textbf{Realism raw (pct.)} \\ \hline
+\input{../runs/workshop6/generated/tab_stress.tex}
 \end{tabular}
 \end{table}
 
-\figc{\textwidth}{fig-w6-subgroups}{Hidden-stratification audit: AUC, sensitivity and
-specificity of the selected model inside (a) exposure terciles, (b) contrast terciles and (c)
-clusters of its own feature space (``pn.'': share of pneumonia in the stratum).}{fig:subgroups}
+\figc{\textwidth}{fig_gan}{W5 transfer. (a) Fr\'echet distance of synthetic pre-fall windows to
+real validation windows during cWGAN-GP training, with the critic warm-started from W5 and from scratch. (b) Real
+(blue) and synthetic (orange) pre-fall sway traces. (c) Library perturbations (grey) and the
+adversarial waveforms found against three controllers. (d) Test fall rate under random, GAN-latent
+adversarial and raw adversarial perturbations of the same peak.}{fig:gan}
 
-\subsection{Selected Model and Discrimination}
-The selected model is the CNN trained from scratch with the Workshop~2 recipe (run
-\texttt{\selRun}, validation AUC \selValAUC). On the test set it reaches ROC-AUC \selAUC{} (95\%
-bootstrap CI \selAUClo--\selAUChi) and PR-AUC \selPR{} (\selPRlo--\selPRhi;
-Fig.~\ref{fig:roc}). Table~\ref{tab:operating} gives its clinical metrics at the four operating
-points of the protocol, each with its bootstrap confidence interval.
+The adversary separates controllers that look alike on random perturbations
+(Table~\ref{tab:stress}, Fig.~\ref{fig:gan}d):
+\begin{itemize}
+\item \emph{Without assistance}, a well-timed 1.5~m\,s$^{-2}$ push topples \stNoneGan{} of the
+patients (raw adversary: \stNoneRaw), against \stNoneRand{} for a random push of the same peak.
+\item \emph{The tuned PD} is essentially immune (\stPdGan), and so is the risk-gated PD
+(\stRiskGatedPdGan).
+\item \emph{PPO} looks safe on random pushes (\stPpoScratchSFourTwoRand) but fails \stPpoScratchSFourTwoGan{}
+of the time against the GAN adversary and \stPpoScratchSFourTwoRaw{} against the raw one. Its
+spring-like policy has a resonance that a correctly timed push excites.
+\item \emph{The fine-tuned DQN-5} is the clearest case of a hidden weakness: \stDqnFiveFinetuneSFourTwoRand{}
+on random pushes and \stDqnFiveFinetuneSFourTwoRaw{} against the raw adversary, but
+\stDqnFiveFinetuneSFourTwoGan{} against the GAN adversary. The scratch DQN-5 stays low
+(\stDqnFiveScratchSFourTwoGan{} and \stDqnFiveScratchSFourTwoRaw).
+\item \emph{Gravity compensation} fails almost always (\stGravityGan).
+\end{itemize}
 
-\textbf{Default threshold.} At $t=0.5$, the convention of the published benchmarks, the model
-detects \DefSens{} of the pneumonias (\DefFN{} missed out of 390) with specificity \DefSpec{}
-(\DefFP{} false alarms out of 234 normals). PPV is \DefPPV{}, NPV \DefNPV{} and accuracy \DefAcc.
-
-\textbf{Thresholds chosen on validation do not all transfer to the test set.} The validation
-images are almost perfectly separated (AUC \selValAUC), so the validation thresholds are extremely
-low: \YouThr{} (Youden), \ScrThr{} (screening) and \ConfThr{} (confirmatory). On the test set the
-screening point still behaves as intended (sensitivity \ScrSens, specificity \ScrSpec; \ScrFN{}
-missed cases). The Youden point trades \YouFP{} false alarms for \YouFN{} misses. The confirmatory
-point, designed to reach specificity $\geq0.90$, reaches only \ConfSpec{} on test. This is the same
-validation-to-test shift seen for every model in Table~\ref{tab:transfer}. The validation images
-come from the same pool as the training images, while the test images were collected separately,
-and the model is more confident on the former. Operating points therefore have to be re-validated
-on data from the deployment site. Table~\ref{tab:local} simulates this. When the thresholds are
-chosen on one half of the test set and applied to the other half, every operating point meets its
-target: screening reaches sensitivity \locScrSens{} with specificity \locScrSpec, and the
-confirmatory point reaches specificity \locConfSpec{} with sensitivity \locConfSens. The local
-thresholds (\locConfThr--\locScrThr) are an order of magnitude higher than the validation ones.
-
-\textbf{Threshold sweep and prevalence.} Fig.~\ref{fig:threshold}a shows how the four metrics
-trade off across the full range of thresholds on test, and Fig.~\ref{fig:threshold}b and
-Table~\ref{tab:prevalence} show what the test performance would mean under other prevalences.
-The test prevalence (\prevTest\%) is far higher than in most settings where such a tool would be
-used. In a primary-care population where 5\% of the children radiographed have pneumonia, the
-Youden point would have PPV \YouPPVfive{} and NPV \YouNPVfive. Most positive calls would then be
-false alarms, while a negative call would be very reliable. At 20\% prevalence, PPV rises to
-\YouPPVtwenty. The model is therefore most useful in such settings as a \emph{rule-out} or triage
-aid, not as a confirmatory test.
-
-\textbf{Calibration and clinical utility.} The model's probabilities are reasonably calibrated
-(ECE \selECE, Brier score \selBrier; Fig.~\ref{fig:calibration}a). Temperature scaling fitted on
-validation ($T=\selTemp$) softens the over-confident probabilities and lowers the test ECE to
-\selECEcal{} \cite{guo2017}. Decision-curve analysis \cite{vickers2006} (Fig.~\ref{fig:calibration}b)
-shows a positive net benefit over both default strategies across the clinically relevant range of
-threshold probabilities. At $p_t=0.3$ the net benefit is \nbThirty{} against \nbAllThirty{} for
-treating every child, and at $p_t=0.5$ it is \nbFifty{} against \nbAllFifty. At very low $p_t$,
-treating everyone is almost as good, because pneumonia is the majority class in this test set.
-
-\subsection{Comparison with Published Baselines and Radiologists}
-Table~\ref{tab:master} compares every model with the published results on the same 624 images.
-The from-scratch CNN (mean of three seeds: AUC \aucScratch, accuracy \accScratch) outperforms the
-published ResNet-18 and ResNet-50 at both resolutions (AUC 0.944--0.962, accuracy 0.854--0.884) and
-the two open AutoML systems. Its accuracy is close to that of Google AutoML Vision (0.946), and the
-selected seed exceeds it (\DefAcc), although AutoML Vision keeps a higher AUC (0.991). Our accuracy
-is also above the 92.8\% reported by Kermany \emph{et al.} at full resolution \cite{kermany2018}.
-These comparisons have two caveats. The published numbers are reported without confidence
-intervals, while our own 95\% interval on accuracy spans \DefAcclo--\DefAcchi. More importantly, no radiologist
-reference exists for this test set. Given inter-reader agreement of $\kappa=0.47$--0.69 on
-paediatric infiltrates \cite{neuman2012}, a test-set accuracy of 95\% against two graders' labels
-cannot be read as ``better than a radiologist''. It means that the model reproduces the reference
-graders' labelling very closely on images from the same centre.
-
-\subsection{Hidden Stratification}
-An overall AUC of \selAUC{} can hide systematic failures in subgroups \cite{oakdenrayner2020}.
-PneumoniaMNIST has no demographic metadata, so the audit uses two acquisition properties (exposure
-and contrast terciles) and the structure of the model's own feature space (four $k$-means clusters
-fitted on training images); see Table~\ref{tab:subgroups} and Fig.~\ref{fig:subgroups}.
-Sensitivity stays high in every acquisition stratum, but specificity does not. It falls from
-\exposureLowSpec{} on low-exposure radiographs to \exposureHighSpec{} on high-exposure ones, and is
-\contrastLowSpec{} on low-contrast ones. Over-exposed, washed-out normal films are where false alarms
-concentrate. The feature-space clusters reveal a sharper problem. Cluster~0 holds \clusterAN{} test
-images, \clusterAPrev\% of them pneumonia, and the model calls almost all its \clusterANormals{}
-normal radiographs pneumonia (specificity \clusterASpec). In the training set the same cluster was
-\clusterATrainPrev\% pneumonia, so the model learned that ``images that look like this'' are
-pneumonia. The normal test images that fall there are a hidden stratum of systematic false alarms.
-Conversely, the few pneumonias in the ``normal-looking'' cluster~3 (\clusterDPneu{} of
-\clusterDN{} images) are mostly missed (sensitivity \clusterDSens). Neither problem is visible in the
-overall metrics.
-
+Neither search dominates. The raw adversary finds more falls for most controllers, but the GAN
+adversary found the weakness of the fine-tuned DQN-5, which the raw search did not reach in the same
+8 iterations: the latent space restricts the search to plausible shapes, and one of them hits it. The
+two adversaries also differ in realism. Ranked by critic score among real library waveforms, the
+GAN-latent waveforms reach at most the \realGanPctMax{}th percentile (6th to 9th for most controllers),
+whereas every raw adversarial waveform ranks below the 1st percentile (at most \realRawPctMax). The
+peak and zero-net-velocity constraints keep both physically possible, but only the GAN waveforms look
+like real platform motions to the critic. That matters when a failure found in simulation has to be
+reproduced on a real platform and explained to a therapist.
 
 %% ======================================================================
 \section{Interpretability Analysis}
 \label{sec:xai}
 \subsection{Methods}
-\textbf{Grad-CAM} \cite{selvaraju2017} weights the activation maps $A^k$ of the last
-convolutional layer (an $8\times8$ map for a $64\times64$ input) by the spatially averaged gradient
-of the predicted-class logit, $\alpha_k=\frac{1}{Z}\sum_{ij}\partial y/\partial A^k_{ij}$, and keeps
-the positive part of $\sum_k\alpha_kA^k$, up-sampled to the image size. For a ``normal'' prediction
-the negative logit is explained, so the map always shows the evidence for the decision that was
-taken. \textbf{Occlusion sensitivity} \cite{zeiler2014} slides a $12\times12$ patch at the training
-mean (stride 4) and records the drop of the predicted-class probability. It is model-agnostic and
-serves as an independent check of Grad-CAM. Every explanation figure shows, for each case, the
-input, the model output (probability and decision) and both maps, as the workshop requires.
+The models read short multichannel time series, so the image methods of the brief (Grad-CAM,
+attention maps) are replaced by their time-series counterparts. For every explained window we show
+the input signals, the model output and a (time step $\times$ channel) attribution map.
 
-\textbf{Do the explanations deserve trust?} Saliency maps can look convincing while being
-unrelated to the model \cite{adebayo2018}, and in chest radiography they often fail to localise
-abnormalities \cite{arun2021}. Three checks are therefore applied before the maps are interpreted.
-(i) \emph{Faithfulness}, with a deletion curve \cite{petsiuk2018}. Pixels are replaced by a
-blurred copy in order of decreasing saliency, and the predicted-class probability is tracked. A
-faithful map makes it fall faster than a random order, giving a smaller area under the curve.
-(ii) \emph{Sanity}, with model randomisation \cite{adebayo2018}. The last convolutional block and
-the head are re-initialised, and the rank correlation between the Grad-CAM maps of the trained and
-randomised models is measured. A correlation near 0 means that the map depends on what the model
-learned. (iii) \emph{Anatomical plausibility}. No lung masks are available for PneumoniaMNIST, so
-we measure the share of each map that falls in the outer 12\% border band of the image. This band
-contains labels, markers, collimation edges and the arms, never lung parenchyma. It is a coarse
-proxy that complements the visual review: a map concentrated in the band is certainly
-implausible, while a central map is not necessarily on the lungs.
+\textbf{Integrated gradients} \cite{sundararajan2017} attribute the logit of the fall predictor to
+each of the $16\times5$ inputs. The path starts from a quiet-standing baseline: zero sway, zero
+velocity, COP at the reference and no assist. The method satisfies \emph{completeness}: the
+attributions add up to the change in logit from the baseline. The mean absolute error of this sum
+on 200 windows is \completeErr{} logits, so the 32-step approximation is accurate.
 
-\textbf{Qualitative review.} Fifteen test cases are selected deterministically: five true
-positives and four true negatives spread over the range of confidence, and the three most
-confident false positives and three most confident false negatives. The authors reviewed each one
-against the expected appearance of pneumonia (focal or diffuse opacity within the lung fields) and
-of a normal radiograph. \textbf{No radiologist was available for an expert review.} The
-qualitative notes are therefore those of non-experts, they are labelled as such, and they are no
-substitute for the expert evaluation the workshop recommends.
+\textbf{Occlusion} replaces one channel by its quiet-standing value and measures how much the risk
+drops.
 
-\figc{\textwidth}{fig-w6-gradcam}{The 15 reviewed test cases of the selected model. For each case:
-the preprocessed input radiograph, the Grad-CAM map of the predicted class and the occlusion map
-(red: most important). Title: case number, outcome at the Youden threshold (TP/TN/FP/FN), true
-label and predicted probability of pneumonia. True positives and true negatives span the range of
-confidence; false positives and false negatives are the most confident errors.}{fig:gradcam}
+\textbf{Validation against biomechanics.} The extrapolated centre of mass (Hof \emph{et al.}
+\cite{hof2005}) makes a concrete prediction: the risk should depend on the COM \emph{position and
+velocity} (our sway and sway-velocity channels), mostly at the \emph{end} of the window. We check
+four things:
+\begin{enumerate}
+\item the share of the attribution on these two channels;
+\item the share on the last 100~ms of the window;
+\item the rank correlation between the model's risk and the XcoM margin;
+\item two faithfulness checks: a deletion test (removing the top-\delK{} attributed cells against
+removing \delK{} random cells) and the model-randomisation sanity check of Adebayo \emph{et al.}
+\cite{adebayo2018}, under which attributions of a random-weight model must differ.
+\end{enumerate}
 
-\figc{\textwidth}{fig-w6-xai-checks}{Checks of the explanations. (a) Deletion curves on 200 test
-images: probability of the predicted class as pixels are replaced by a blurred copy in Grad-CAM
-order or in random order (a faster drop means a more faithful map). (b) Spearman correlation
-between the Grad-CAM maps of the trained model and of a copy whose last block and head were
-re-initialised (near 0: the map depends on the learned weights). (c) Share of the Grad-CAM mass
-in the outer 12\% border band of the image, by outcome; dashed line: share of the image area that
-the band covers.}{fig:xaichecks}
+\textbf{Controllers} are explained by \emph{policy maps}, the torque over the
+(sway, sway-velocity) plane at a still COP, and by their \emph{local gains} around quiet stance
+($\partial\tau/\partial\theta$ and $\partial\tau/\partial\dot\theta$). These gains read directly as
+the virtual stiffness and damping a therapist would set on a PD-controlled device.
 
-\begin{table*}[!t]
-\caption{Qualitative Review of the 15 Cases of Fig.~\ref{fig:gradcam}. Border: Share of the Grad-CAM Mass in the Border Band (Area 0.42); $\rho$: Pixel Correlation between Grad-CAM and Occlusion. Notes Are the Authors' Non-Expert Reading; No Radiologist Reviewed the Maps}
+\subsection{Are the Explanations Reliable and Consistent With Biomechanics?}
+Figure~\ref{fig:xaiglobal} summarises 600 pre-fall and 600 safe test windows.
+\begin{itemize}
+\item \emph{Channels.} In pre-fall windows, \shareKinPos\% of the absolute attribution falls on sway
+and sway velocity (\shareThetaPos\% and \shareThetaDotPos\%). The COP takes \shareXPos\% and COP
+velocity \shareXDotPos\%. This is the XcoM rule, learned rather than programmed.
+\item \emph{Recency.} \recentShare\% of the attribution lies in the last 100~ms (5 of 16 steps), so
+the model looks where the physics says the information is.
+\item \emph{Agreement with the clinical rule.} Among pre-fall windows, the model's risk and the
+XcoM excursion have a Spearman correlation of \rhoXcom. The 2\% of test windows the model ranks
+riskiest and the 2\% the XcoM rule ranks riskiest overlap by \topOverlap\%. Over \emph{all}
+windows the correlation is near zero (\rhoXcomAll), because 98\% of the windows are safe and both
+scores are then close to zero, so their ranking is noise. The model and the rule agree where it
+matters.
+\item \emph{Faithfulness.} Removing the top-\delK{} attributed cells lowers the fall risk by
+\delTop{} on average, against \delRandom{} for \delK{} random cells. The attributions point at what
+the model actually uses.
+\item \emph{Sanity check.} The attributions of the trained model and of a random-weight model have
+a mean Spearman correlation of only \randRho, so the maps depend on the learned weights.
+\end{itemize}
+Occluding the sway channel lowers the risk by \occTheta{} and occluding sway velocity by
+\occThetaDot, while occluding the assist channel lowers it by \occAction{}
+(Fig.~\ref{fig:xaiglobal}c). We had expected a shortcut: the predictor might read the
+\emph{assist command} instead of the body, since the data-collection controller pushes harder
+when the patient is in danger. The data reject this hypothesis. The assist channel receives only
+\shareActionPos\% of the attribution, and occluding it changes the risk by \occAction. Safe
+windows with a large assist do raise more alarms (\alarmHighAssist\% against \alarmLowAssist\% with
+a small assist), but these are the moments right after a perturbation, when the body really is
+closer to its limit.
+
+\figc{\textwidth}{fig_xai_global}{Global integrated-gradient analysis of the fine-tuned LSTM on the
+test cohort. (a) Share of absolute attribution per channel in pre-fall and safe windows. (b)
+Attribution over the 16 steps of the window (0 = current step). (c) Faithfulness: drop of the fall
+risk when the top-\delK{} attributed cells, \delK{} random cells or one whole channel are replaced
+by quiet stance.}{fig:xaiglobal}
+
+\subsection{Qualitative Review of 12 Test Cases}
+The brief asks for a qualitative analysis of 10--15 cases with input, output and explanation.
+Figure~\ref{fig:igcases} shows 12 test windows: four true positives, three false negatives, three
+false positives and two true negatives during a perturbation. Table~\ref{tab:cases} summarises our
+reading of each case.
+
+\figc{\textwidth}{fig_ig_cases}{Twelve test windows. Top of each panel: sway (fraction of the
+limit), sway velocity and COP over the 0.32~s window; title: outcome, predicted risk and time to the
+fall. Bottom: integrated-gradient attribution per channel and time step (red raises the risk, blue
+lowers it).}{fig:igcases}
+
+\begin{table}[!t]
+\caption{Qualitative Review of the 12 Explained Test Windows (Kin.\ = Share of Attribution on Sway + Sway Velocity; XcoM = Extrapolated COM as a Fraction of the Limit at the Last Step)}
 \label{tab:cases}
 \centering
-\renewcommand{\arraystretch}{1.12}
-\begin{tabular}{clccccp{0.5\textwidth}}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{clcccccccccp{6.2cm}}
 \hline
-\textbf{\#} & \textbf{Outcome} & \textbf{Truth} & \textbf{$p$} & \textbf{Border} & \textbf{$\rho$} & \textbf{Qualitative note (non-expert)} \\ \hline
+\textbf{\#} & \textbf{Type} & \textbf{Risk} & \textbf{To fall (s)} & \textbf{Side} & \textbf{Top channel} & \textbf{Kin.} & \textbf{Assist} & \textbf{Dropout} & \textbf{Accel.} & \textbf{XcoM} & \textbf{Reading} \\ \hline
 \input{../runs/workshop6/generated/tab_cases.tex}
-\end{tabular}
-\end{table*}
+\end{tabular}}
+\end{table}
 
-\subsection{Are the Explanations Reliable?}
-At the population level the Grad-CAM maps pass both trust checks (Fig.~\ref{fig:xaichecks}).
-\emph{Faithfulness}: deleting pixels in Grad-CAM order lowers the predicted-class probability much
-faster than deleting them at random (area under the deletion curve \delGradcam{} against
-\delRandom), and Grad-CAM wins on \delBetter\% of the 200 images. Occlusion maps are even more
-faithful on the 15 reviewed cases (\delOcc{} against \delOccRandom). \emph{Sanity}: after the last
-block and the head are re-initialised, the maps change almost completely (mean Spearman
-$\rho=\randRho$), so they reflect what the model learned and are not just an edge detector.
-\emph{Anatomical plausibility}: on average only \borderAll{} of the Grad-CAM mass falls in the
-border band, which covers \borderArea{} of the image, so attention is concentrated inside the
-thorax. Errors, however, attend to the border more than correct predictions do (\borderFP{} for
-false positives and \borderFN{} for false negatives, against \borderTP{} for true positives).
-Grad-CAM and occlusion agree only moderately (mean pixel correlation \camOcc). Grad-CAM tends to
-spread over the lung fields, while occlusion often points to the mediastinum.
+\subsection{Explanation Failure Modes}
+The review of Table~\ref{tab:cases} and of all \fpCount{} false-positive test windows shows
+three ways in which the explanations, or the evaluation itself, can mislead a clinician:
+\begin{enumerate}
+\item \emph{``False alarms'' that are early warnings.} \fpNearFall\% of the false-positive windows
+lie within 1.5~s before a fall, just outside the 0.5~s label (cases 9--10). Their explanations
+are biomechanically correct. What is wrong is the label horizon. Window-level specificity
+therefore overstates the harm of false alarms, and the event-level false-alarm rate is the metric
+to report.
+\item \emph{Ambiguous kinematics while the platform moves.} During a strong push (case 6,
+2.8~m\,s$^{-2}$) the attribution flips between positive and negative sway velocity within a few
+steps. The model hesitates for the same reason a clinician would: the body is being moved by the
+platform, not falling yet. These are the short-lead cases of failure mode~A.
+\item \emph{Explanations do not show missing data.} When the insole drops out (cases 3 and 8),
+the attribution moves to the sway channels, which is the robust behaviour. A map that shows no
+COP attribution cannot, however, tell a clinician that the COP was missing and not irrelevant.
+The display must show data quality next to the explanation.
+\end{enumerate}
+No explanation contradicted biomechanics outright: none attributed risk to a COP far from the
+foot's edge or to a calm sway. Without expert review, though, the clinical usefulness of the
+explanations remains unproven (Section~\ref{sec:deploy}).
 
-\subsection{Qualitative Review of 15 Cases}
-Fig.~\ref{fig:gradcam} and Table~\ref{tab:cases} give the 15 cases with our non-expert notes.
-Four patterns stand out.
-(i) In the confident true positives the maps cover the lower zones and the cardiac borders, and in
-the clearest case (\#5) they coincide with a dense bilateral opacity that is visible even at
-$64\times64$. This is where consolidation is expected, so the evidence is plausible.
-(ii) For true negatives the evidence for ``normal'' is spread diffusely over both lung fields
-(\#6--\#8), as if the model checks that the lungs are uniformly dark rather than looking for one
-structure.
-(iii) The most confident false positive (\#10) is a small radiograph inside a large black frame, and
-its Grad-CAM map lies on the empty frame. The decision is driven by the acquisition format, not by
-the anatomy, which is the shortcut behaviour reported by Zech \emph{et al.} and DeGrave \emph{et
-al.} \cite{zech2018,degrave2021}. Two other false positives (\#11, \#12) attend to a prominent
-cardiac and mediastinal silhouette.
-(iv) The confident false negatives (\#13--\#15) show the same diffuse upper-zone pattern as true
-negatives. At this resolution we cannot see the opacity that the reference graders labelled, which
-suggests that the findings are subtle, the label is uncertain, or the information was lost when the
-image was down-sampled.
-We stress again that no radiologist validated these readings. A clinical evaluation of the maps,
-for example measuring their overlap with expert-drawn opacity boundaries \cite{arun2021}, is the
-missing step.
+\subsection{Controller Explanations}
+\label{sec:ctrlxai}
+Figure~\ref{fig:policy} maps the torque of four controllers over the (sway, sway-velocity)
+plane:
+\begin{itemize}
+\item \emph{Tuned PD.} Its map is horizontal stripes: torque depends only on velocity (effective
+gains $\partial\tau/\partial\theta=\gainPdTh$, $\partial\tau/\partial\dot\theta=\gainPdOm$ in
+CartPole units). A therapist recognises it as virtual damping.
+\item \emph{W3 zero-shot.} Its map is vertical bands of $\pm$50~N\,m driven mainly by
+\emph{position}, the right policy for a cart and the wrong one for an ankle. It agrees in sign with
+the PD on \gainDqnTwoZeroshotAgree\% of the plane, which is chance level.
+\item \emph{Fine-tuned DQN-5.} It learned a tilted decision boundary, where the torque sign
+depends on a weighted sum of position and velocity. That is the form of the XcoM rule. It uses
+the ``no assist'' action around quiet stance and agrees with the PD on
+\gainDqnFiveFinetuneSFourTwoAgree\% of the plane.
+\item \emph{PPO.} Its smooth map depends almost only on position: an effective stiffness of
+\gainPpoScratchSFourTwoTh{} against a damping of \gainPpoScratchSFourTwoOm. This spring-like
+behaviour explains both its higher fall rate and its vulnerability to well-timed pushes
+(Section~\ref{sec:stress}).
+\end{itemize}
+These maps make each learned policy auditable in the clinician's own vocabulary of stiffness and
+damping before it touches a patient.
 
-\subsection{Failure Modes}
-Table~\ref{tab:failures} and Fig.~\ref{fig:failures} document five concrete failure modes found on
-the test set, each with a real example. (A) A \emph{confident miss}: pneumonia called normal with
-probability \failAProb. It is the most harmful error, because a child with pneumonia could be sent
-home. (B) A \emph{confident false alarm}: the framed radiograph of case~\#10, called pneumonia with
-probability \failBProb{} and with \failBBorder{} of its map on the frame. (C) \emph{Non-anatomical
-attention}: an error whose Grad-CAM mass lies mostly outside the thorax (border share
-\failCBorder), which a reader can recognise in the overlay. (D) \emph{Acquisition quality}: a
-low-contrast, over-exposed normal film called pneumonia with probability \failDProb, the stratum
-in which specificity collapses (Section~\ref{sec:eval}). (E) A \emph{borderline decision}: a normal
-radiograph whose probability (\failEProb) lies just above the very low validation threshold, a
-coin-flip that should be reported as uncertain rather than as a hard label.
-
-\figc{\textwidth}{fig-w6-failures}{One concrete test case for each of the five failure modes of
-Table~\ref{tab:failures}: input radiograph (top) and Grad-CAM map of the predicted class
-(bottom), with the true label, the predicted probability of pneumonia and the share of the map in
-the border band.}{fig:failures}
-
-\begin{table*}[!t]
-\caption{Five Failure Modes Found in the Test Set: Concrete Example (Fig.~\ref{fig:failures}), Potential Harm and How a Clinician Would Catch the Error}
-\label{tab:failures}
-\centering
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{clcccp{0.23\textwidth}p{0.24\textwidth}}
-\hline
-& \textbf{Mode} & \textbf{Truth} & \textbf{$p$} & \textbf{Border} & \textbf{Would it harm the patient?} & \textbf{How would a clinician catch it?} \\ \hline
-\input{../runs/workshop6/generated/tab_failures.tex}
-\end{tabular}
-\end{table*}
-
+\figc{\textwidth}{fig_policy_maps}{Policy maps: assist torque over sway (fraction of the limit) and
+sway velocity, with the COP at the reference, for one test patient. Red = plantarflexion
+(pull back), blue = dorsiflexion (pull forward).}{fig:policy}
 
 %% ======================================================================
 \section{Ablation Studies}
 \label{sec:ablation}
-\begin{table*}[!t]
-\caption{Ablations of the Main Design (Seed 42; Test Set). $\Delta$AUC: Difference with the Full Model; Sens./Spec.: Youden Threshold Chosen on Validation; Acc.: Accuracy at $t=0.5$. Seed-to-Seed Standard Deviation of the Full Design: \aucstdAE{} AUC}
+Table~\ref{tab:ablation} changes one component of the main design at a time. Every row uses seed
+42 and is evaluated on the same test windows. The seed-to-seed standard deviation of the main
+design (\LstmFinetuneAUPRCsd{} AUPRC) is the yardstick for which differences are real. The brief
+asks four questions; the answers follow.
+
+\begin{table}[!t]
+\caption{Ablations of the Fall Predictor (Test Cohort, Seed 42). $\Delta$ = AUPRC Change Against the Main Design (A0); Seed Std of A0 = \LstmFinetuneAUPRCsd. Event Metrics at Each Model's Validation F1 Threshold.}
 \label{tab:ablation}
 \centering
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{lcccccc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
 \hline
-\textbf{Configuration} & \textbf{Test AUC} & \textbf{$\Delta$AUC} & \textbf{Sens.} & \textbf{Spec.} & \textbf{Acc.} & \textbf{ECE} \\ \hline
+\textbf{ID} & \textbf{Change} & \textbf{AUPRC} & \textbf{$\Delta$} & \textbf{Warned $\geq$200 ms} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
 \input{../runs/workshop6/generated/tab_ablation.tex}
-\end{tabular}
-\end{table*}
+\end{tabular}}
+\end{table}
 
-The workshop asks for at least three ablations. Table~\ref{tab:ablation} gives nine paired
-comparisons, all with seed~42. The full model is the transferred design: autoencoder
-initialisation, medical preprocessing, medical augmentation and class-weighted loss. Each row
-changes one component. Differences must be read against the seed-to-seed standard deviation of the
-same design, \aucstdAE{} AUC. Only changes larger than about 0.01 are meaningful.
+\textbf{(1) Domain-transferred architecture versus training from scratch (A1).} With the full
+cohort, random initialisation costs \ablAOneADelta{} AUPRC (A1a). That is within about two seed
+standard deviations, so the three-seed means (\LstmFinetuneAUPRC{} against \LstmScratchAUPRC) are
+the fairer comparison. Freezing the encoder costs \ablAOneBDelta{} (A1b), and skipping medical
+training altogether costs \ablAOneCDelta{} (A1c). With 10\% of the patients the transferred
+initialisation starts far ahead but ends behind random initialisation (A1d against A1e), and a
+smaller learning rate does not close the gap (A1f; Section~\ref{sec:transferres}).
 
-\textbf{(1) Domain-transferred versus trained from scratch.} Replacing the autoencoder
-initialisation with a random one changes the test AUC by $\ablScratchDelta$, which is within the
-seed noise. The three-seed comparison of Section~\ref{sec:transfer} reaches the same conclusion,
-in favour of the from-scratch design. Freezing the transferred encoder (1b) is clearly harmful
-($\ablAEFrozenDelta$): pre-trained features help only as an initialisation.
+\textbf{(2) With versus without medical-specific preprocessing (A2).} Feeding the raw sensors costs
+\ablATwoADelta{} AUPRC with the W2 initialisation and \ablATwoBDelta{} from scratch. It also
+multiplies the false alarms (\ablATwoAFA{} per hour against \ablAZeroFA). Two things are lost:
+\begin{itemize}
+\item the calibration of the encoder offset, without which a constant lean looks like a sway
+towards the heel;
+\item the patient-specific normalisation, without which the same 2~cm means ``safe'' for a large
+foot and ``at the edge'' for a small one.
+\end{itemize}
+Without the normalisation the CartPole weights are also no better than random ones (A2a against
+A2b): the transfer \emph{depends} on the alignment.
 
-\textbf{(2) With versus without medical preprocessing.} Removing the percentile stretch and CLAHE changes the test AUC by only $\ablNoprepDelta$. The model
-without preprocessing even has a better specificity at its validation threshold (\ablNoprepSpec{}
-against \ablFullSpec) and better calibration (ECE \ablNoprepECE{} against \ablFullECE). The
-MedMNIST images are already down-sampled and normalised, and at $64\times64$ the local contrast
-enhancement of CLAHE amplifies noise as much as it reveals opacities. The modality-specific
-preprocessing is thus a sound default for full-resolution radiographs, but it brings no measurable
-benefit here.
+\textbf{(3) With versus without class balancing (A3).} Dropping the class weights does not lower
+AUPRC (\ablAThreeADelta) and gives fewer false alarms at the F1 threshold (\ablAThreeAFA{} per
+hour). Its probabilities are also better calibrated (ECE \ablAThreeAECE{} against \ablAZeroECE), since
+the weighted loss is what inflated them (Section~\ref{sec:eval}). Ranking-based metrics are insensitive to reweighting. What
+reweighting changes is where the scores sit, and a validation-chosen threshold absorbs that. Adding
+synthetic pre-fall windows from the GAN with the W5 critic instead of weighting (A3b) changes AUPRC by
+\ablAThreeBDelta, with \ablAThreeBFA{} false alarms per hour. That is a small loss, about two seed
+standard deviations of the main design. As in W5, synthetic windows did not improve the predictor on
+the kind of data it already sees. In W5 their value appeared only on attacked episodes, which the
+real data did not cover; here the real training cohort already covers the pre-fall situations.
 
-\textbf{(3) With versus without class balancing.} Removing the class weight leaves the AUC
-unchanged ($\ablBalnoneDelta$). AUC does not depend on the threshold, and the class weight mainly
-moves the probabilities. Balancing with synthetic normals instead of a weight (3b) is also neutral
-($\ablBalganDelta$) but improves calibration (ECE \ablBalganECE{} against \ablFullECE).
+\textbf{(4) Medical versus generic augmentation (A4).} Removing the physiological augmentation
+changes AUPRC by \ablAFourADelta, and the generic sign-flip augmentation by \ablAFourBDelta. Both
+are within seed noise. The augmentation matters less than we expected, for two reasons:
+\begin{itemize}
+\item the simulator already randomises anthropometry and sensor noise across 160 patients, which
+is domain randomisation by construction;
+\item the flip creates impossible windows, but the model can still separate them from real ones by
+the action channel and the asymmetric magnitudes, so they act mostly as noise.
+\end{itemize}
+With real, less diverse data we would expect the physiological augmentation to matter more and the
+flip to hurt. We report the null result rather than over-claim.
 
-\textbf{(4) Medical versus generic augmentation.} Generic augmentation with flips and
-$\pm30^\circ$ rotations does not hurt the test AUC ($\ablAuggenericDelta$), and its validation AUC
-is slightly lower. The anatomy-preserving policy is therefore justified by clinical validity, since
-it never shows the model a heart on the right, rather than by a measurable gain on this test set.
-
-\textbf{(5) Resolution.} Both resolution runs train from scratch and are compared with the 64~px from-scratch run of the
-same seed. At 28~px the AUC is unchanged ($\ablRtwentyeightDelta$), but calibration degrades (ECE
-\ablRtwentyeightECE). At 128~px the AUC improves by $\ablRonetwentyeightDelta$ (\ablRonetwentyeight),
-the largest positive effect of all the ablations. Specificity at the validation threshold also
-improves (\ablRonetwentyeightSpec) and calibration is good (ECE \ablRonetwentyeightECE). The gain is
-consistent with the visual review, where several missed pneumonias showed no opacity visible to us at
-64~px. It comes from a single seed, however, and training took about six times longer on our CPU.
-Higher resolution is the most promising direction for future work.
-
-\textbf{Summary.} On this dataset no single component of the pipeline dominates. The model is
-robust to the initialisation, the balancing strategy and the augmentation policy, and the
-largest effects come from freezing the transferred encoder ($\ablAEFrozenDelta$ AUC) and, in the positive direction, from
-the higher resolution ($\ablRonetwentyeightDelta$). Every other change stays within $\pm0.006$ AUC,
-which is below the seed-to-seed spread. The components matter instead for \emph{calibration and
-operating points}. The class weight and the autoencoder initialisation make the probabilities worse
-calibrated (ECE \ablFullECE{} for the full model, against \ablBalnoneECE{} without the class weight
-and \ablScratchECE{} without the initialisation), and the specificity at the validation threshold
-ranges from \ablAuggenericSpec{} to \ablBalganSpec{} across configurations with almost identical
-AUC. For a clinical tool, these properties, not the AUC, decide how many children receive
-unnecessary treatment.
-
+\textbf{How much comes from transfer and how much from medical adaptation?} With the full cohort,
+the medical-specific adaptation dominates. Removing the preprocessing costs \ablATwoADelta{}
+AUPRC, removing the transferred weights only \ablAOneADelta, and skipping medical training
+altogether \ablAOneCDelta. The weight transfer pays off as a \emph{jump-start}: a usable model
+after one epoch, with full or scarce data (Fig.~\ref{fig:training}). It does not raise the final
+performance. The controllers show the same pattern, with one difference.
+The W3 weights do not help: the fine-tuned and scratch DQN-5 differ by less than their seed spread
+(\ctrlDqnFiveFinetuneFall{} against \ctrlDqnFiveScratchFall{} falls per trial). The
+\emph{architecture modification}, however, is decisive. Replacing the two-action head by five
+torque levels with a zero cuts the torque rate from \ctrlDqnTwoScratchSFourTwoRate{} to
+\ctrlDqnFiveScratchRate~N\,m/s and the mean torque from \ctrlDqnTwoScratchSFourTwoTau{} to
+\ctrlDqnFiveScratchTau~N\,m (Section~\ref{sec:ctrl}). The component that transferred best from
+CartPole is not a set of weights. It is the problem formulation: the state space, the 20~ms
+decision period and the ``stay up'' reward.
 
 %% ======================================================================
 \section{Clinical Deployment Assessment}
+\label{sec:deploy}
 \subsection{Clinical Problem and Stakeholders}
-The system answers one question: \emph{does this paediatric frontal chest radiograph show signs
-of pneumonia?} The primary users would be radiologists, who would use it to triage their worklist
-and as a second reader, and emergency and primary-care physicians, who often read films
-themselves at night or in hospitals without a radiologist. Paediatricians, the parents and the
-children are the people affected by its errors. Hospital IT and PACS administrators, clinical
-engineering and the regulator are the stakeholders of its operation. The natural point of insertion
-is after acquisition and before the report: the model scores the image as it arrives in the PACS,
-the worklist is re-ordered, and the probability, operating-point label and Grad-CAM overlay are
-shown next to the image in the viewer. It must \emph{not} be the sole basis for a decision. The
-WHO definition of childhood pneumonia is clinical \cite{who2022}, and a radiograph-only model
-sees none of the history, the respiratory rate or the oxygen saturation.
+The clinical problem is \emph{safe, effective perturbation-based balance training} for people at
+risk of falling:
+\begin{itemize}
+\item older adults;
+\item people with Parkinson disease or other central slowing;
+\item people with peripheral neuropathy or vestibular loss;
+\item people with sarcopenic or post-stroke weakness.
+\end{itemize}
+PBT works \cite{mansfield2015}. It is labour-intensive, however, and its intensity is capped by
+the therapist's fear of injuring the patient.
+
+The system has two functions. It \emph{assists} the ankle torque just enough to keep training
+safe, and it \emph{warns} about half a second before an unrecoverable loss of balance. The warning
+can tension the harness, trigger a stronger assist or alert the therapist.
+
+The primary users are physiotherapists in rehabilitation centres, who set the protocol, supervise
+the session and own the decision to continue. Other stakeholders are:
+\begin{itemize}
+\item the patients, who must consent to wearing the device;
+\item rehabilitation physicians, who prescribe the device (it is a prescription device under
+21~CFR~890.3480);
+\item the clinical engineering staff, who calibrate and maintain it;
+\item the manufacturer, which is responsible for post-market surveillance.
+\end{itemize}
+
+In the workflow, the therapist fits the exoskeleton, enters height, mass and foot length, and lets
+the patient stand still for the 1.5~s calibration. The therapist then runs the protocol at the
+chosen difficulty. The tablet shows the live risk, every alarm and a per-trial summary: falls,
+assistance used and the share of time the patient balanced unaided. The therapist can switch the
+assist off, cap it, or change the alarm threshold within the range validated in
+Table~\ref{tab:sweep}.
 
 \subsection{Performance Significance}
-Is the performance clinically meaningful? On the retrospective test set the model is accurate. At
-the screening point it misses \ScrFN{} of 390 pneumonias (sensitivity \ScrSens, 95\% CI
-\ScrSenslo--\ScrSenshi) with specificity \ScrSpec, and its AUC (\selAUC) exceeds every published
-ResNet on the same images. Regulators do not prescribe a universal accuracy threshold. Each device
-pre-specifies its performance goals, typically lower confidence bounds on sensitivity and
-specificity, for its intended use, and must meet them on an independent test set from the intended
-population. Three findings of this report show that our evidence does not reach that bar. First,
-operating points chosen on validation did not hold on the test set (the confirmatory point
-reached specificity \ConfSpec{} instead of 0.90), so performance depends on local calibration.
-Second, the hidden-stratification audit found a stratum of \clusterANormals{} normal radiographs with
-specificity \clusterASpec{}, and specificity \exposureHighSpec{} on over-exposed films.
-Third, there is no radiologist comparison and no external site. The fair conclusion is that the
-model is a promising \emph{triage and rule-out} aid. Its NPV stays above 0.97 at the screening
-point for any prevalence up to the test value. It is not ready to replace or confirm a
-radiologist's read.
+Is the performance clinically meaningful? For the warning:
+\begin{itemize}
+\item \LstmFinetuneSFourTwoUseful{} of test falls were announced at least 200~ms ahead, with a
+median lead of \LstmFinetuneSFourTwoLead~s. That is enough time for an airbag, which needs about
+130~ms \cite{hu2016}, or for a harness motor to take up slack;
+\item \LstmFinetuneSFourTwoFA{} false alarms per hour of perturbed standing is about one every
+three minutes. That is tolerable in a supervised session, but not for unsupervised home use;
+\item these figures are in the range of published pre-impact detectors (95--100\% sensitivity,
+70--750~ms lead \cite{hu2016}), which were measured on easier negatives (Section~\ref{sec:compare}).
+\end{itemize}
+The XcoM rule a clinician could apply produces eight times more false alarms at similar
+sensitivity, so the learned model adds value over the biomechanical rule.
+
+For the controller, the bar is clinical as well as statistical. It must lower the fall rate
+against no assistance without over-assisting, and the torque must be smooth enough to be safe and
+comfortable. The tuned PD meets these criteria:
+\begin{itemize}
+\item \ctrlPdFall{} falls per trial against \ctrlNoneFall{} unassisted, i.e.\ 18 times fewer;
+\item a mean torque of \ctrlPdTau~N\,m, assist on \ctrlPdOn\% of the time, and torque rates
+comparable to gravity compensation (\ctrlPdRate{} against \ctrlGravityRate~N\,m/s);
+\item immunity to the adversarial push (Section~\ref{sec:stress}).
+\end{itemize}
+The fine-tuned DQN-5 removes most of the falls (\ctrlDqnFiveFinetuneFall) but stays about four
+times above the PD, and the GAN adversary finds a push that topples it in \stDqnFiveFinetuneSFourTwoGan{} of
+the trials (Section~\ref{sec:stress}). The risk-gated PD offers a
+defensible clinical alternative: \ctrlRiskGatedPdFall{} falls with 32\% less assistance, which
+leaves the patient more unaided practice. Whether that trade is worth making is a therapy decision,
+not a technical one. The zero-shot CartPole agent and gravity compensation are clinically
+unacceptable: both raise the fall rate above no assistance.
+
+There is no regulatory ``approval threshold'' for fall-warning sensitivity. The FDA's special
+controls require that performance testing demonstrate the device performs as intended under the
+anticipated conditions of use \cite{cfr890}. For a fall-prevention claim, that means a clinical
+study whose primary end point is falls (into the harness) per session, compared with the standard
+of care. The meta-analytic effect of PBT itself (rate ratio 0.54 \cite{mansfield2015}) is the
+benchmark such a study would need to preserve.
 
 \subsection{Failure Mode Analysis}
-The five failure modes of Section~\ref{sec:xai} (Table~\ref{tab:failures}) map onto clinical risk
-as follows. \emph{Confident misses} (mode~A) are the most dangerous. A child with pneumonia,
-labelled normal with high confidence, may be sent home without antibiotics. Clinically they would
-be caught by the examination (fever, tachypnoea, crackles, low oxygen saturation), which is why the
-model must never override clinical judgement and why the screening point keeps such misses rare
-(\ScrFN{} of 390). \emph{Confident false alarms} (mode~B) lead to unnecessary antibiotics, which
-carry their own risks and promote resistance. A radiologist would overrule them, and an overlay
-pointing outside the lungs is an explicit warning. \emph{Non-anatomical attention} (mode~C) is the
-signature of shortcut learning. It is the failure most likely to multiply at a new hospital with
-different markers or collimation \cite{zech2018}. \emph{Acquisition-quality} errors (mode~D) call
-for an input-quality gate and a repeat film rather than a model decision. \emph{Borderline
-decisions} (mode~E) should be displayed as ``uncertain'' instead of as a hard label. All five modes
-have concrete examples in the test set, and the strata audit shows where they concentrate:
-over-exposed or low-contrast normal films and the feature-space cluster of normals that resemble the
-training pneumonias.
+\label{sec:fm}
+Table~\ref{tab:failures} lists five failure modes found on the test cohort. For each one it gives a
+concrete example, the potential harm and how a clinician would catch it.
+
+\begin{table*}[!t]
+\caption{Five Failure Modes Observed on the Test Cohort: Concrete Example, Potential Harm and How a Clinician Would Catch It}
+\label{tab:failures}
+\centering
+\small
+\begin{tabular}{p{0.4cm}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{4.1cm}}
+\hline
+\textbf{ID} & \textbf{Failure mode} & \textbf{Concrete example (test cohort)} & \textbf{Would it harm the patient?} & \textbf{How a clinician catches it} \\ \hline
+\input{../runs/workshop6/generated/tab_failures.tex}
+\end{tabular}
+\end{table*}
+
+Two of the five modes come from the warning (A, B), two from the controllers (C, D), and one
+concerns how fairly the whole system serves its patients (E). Modes C and D would harm patients directly, since they push them into falls.
+They are therefore hazards for the ISO~14971 risk file \cite{iso14971}, mitigated by commissioning
+tests in shadow mode and by a torque-rate watchdog. Modes A and B degrade the safety net without
+pushing anyone. Mode A is caught by the harness and by reviewing every late warning; mode B by
+showing data quality on the display and setting the threshold per device grade. Mode E is a
+fairness problem, discussed next. We also observed over-assistance: one DQN-5 seed applied
+26~N\,m on 89\% of the time steps. That does not harm the patient directly, but it removes the
+training stimulus, so the per-session report must show the share of time the patient balanced
+unaided.
 
 \subsection{Regulatory Pathway}
-Under the IMDRF framework \cite{imdrf2014}, a triage or second-reader tool \emph{drives
-clinical management} of a \emph{serious} condition, which is a category~II SaMD. An autonomous
-diagnostic claim (``treat or diagnose'') would be category~III, and both rise one category if
-severe paediatric pneumonia is considered a \emph{critical} condition. In the United States, a triage or
-second-reader tool has predicates among the cleared computer-aided triage and detection devices,
-so the likely pathway is a 510(k) for a computer-aided detection or triage device (or De~Novo if
-no suitable predicate exists). An autonomous diagnostic claim would require far stronger
-evidence and probably PMA-level scrutiny. The key obstacles are four. First, \emph{evidence}:
-our model has only a single-site retrospective test set, whereas the reviews of cleared devices
-criticise exactly this \cite{wu2021}. A multi-site, prospective or at least temporally separated
-validation, with the sites and scanners of the intended use, is needed. Second, \emph{reference
-standard}: labels from two graders \cite{kermany2018} are insufficient for a regulatory study,
-which needs an adjudicated multi-reader reference. Third, \emph{change control}: the model
-would be retrained as data accumulate, which today requires a predetermined change control plan
-\cite{fda2024} that specifies the allowed modifications, the retraining protocol and the
-performance limits in advance. Fourth, \emph{quality system}: documented development under
-IEC~62304 (software life cycle), ISO~14971 (risk management) and ISO~13485 (quality management),
-with cybersecurity documentation. In the European Union the same tool would be class~IIa or
-higher under Rule~11 of the MDR \cite{mdr2017} and a high-risk AI system under the AI Act
-\cite{aiact2024}, with obligations of data governance, logging, transparency and human
-oversight. In Colombia it would require INVIMA sanitary registration as a medical device under
-Decreto 4725 de 2005 \cite{decreto4725}, which has no SaMD-specific guidance, so a manufacturer
-would in practice align its dossier with the IMDRF, FDA or MDR requirements.
+The system has two AI-enabled functions:
+\begin{itemize}
+\item the assist controller, which \emph{acts} on the patient;
+\item the fall warning, which \emph{informs} the therapist and can trigger the harness.
+\end{itemize}
+Both are software in a medical device (SiMD), not stand-alone software as a medical device: they
+run on the exoskeleton and change its essential performance. In the US, a powered ankle
+exoskeleton for balance training falls under 21~CFR~890.3480 (product code PHL), a Class~II
+device with special controls \cite{cfr890}. If an exoskeleton with the same intended use has
+already been cleared (several have, since ReWalk's De Novo \cite{rewalk}), the route is a
+\textbf{510(k)} that shows substantial equivalence. The comparison must cover the new technological
+characteristic, a learned controller. If the intended use is new, for example ``prevents falls
+during balance training'' as a claim, a \textbf{De Novo} request is more likely. PMA would apply
+only if the device were Class~III, which it is not.
+
+\textbf{Evidence required by the special controls} \cite{cfr890}:
+\begin{enumerate}
+\item software verification, validation and hazard analysis per IEC~62304 \cite{iec62304} and
+ISO~14971 \cite{iso14971}. The failure modes of Section~\ref{sec:fm} are the starting list of
+hazards;
+\item bench testing of the controller with the torque limits, the actuator lag and a manual
+override. The adversarial stress test of Section~\ref{sec:stress} is a natural non-clinical
+performance test;
+\item clinical testing that records adverse events, here falls into the harness, at the intended
+level of supervision;
+\item a training programme for therapists and patients and the related labelling.
+\end{enumerate}
+IEC~80601-2-78 adds robot-specific requirements \cite{iec80601}: limits on force and speed,
+protective stops and the behaviour when the device loses track of the patient.
+
+\textbf{Key obstacles.}
+\begin{enumerate}
+\item \emph{Locked versus adaptive models.} A controller that keeps learning would need a PCCP
+\cite{fdapccp}. The plan must pre-specify the changes allowed (e.g.\ re-tuning the warning
+threshold per site), their validation protocol (the sweep and decision curve of
+Section~\ref{sec:eval}) and an impact assessment. We would start with a \emph{locked} model.
+\item \emph{Clinical evidence from simulation.} Every number in this report comes from virtual
+patients. The FDA accepts computational modelling as supporting evidence, but this controller
+would need a feasibility study on real patients, with the harness as the safety net.
+\item \emph{The zero-shot policy.} The W3 agent behaves acceptably in simulation only because the
+patient's own controller is still active. Its bang-bang torque profile (Section~\ref{sec:ctrl})
+would fail a comfort and safety review regardless of its fall rate.
+\end{enumerate}
+In Colombia the device is an active therapeutic device that exchanges energy with the body. It is
+Class~IIa under Rule~9 of Decreto~4725, or Class~IIb if the energy is delivered ``in a
+potentially hazardous way'' \cite{decreto4725}. A 50~N\,m actuator at the ankle of a frail patient
+arguably is, so we would plan for IIb and a full sanitary registration with INVIMA. In the EU the
+same functions would be high-risk AI under the AI Act \cite{euaiact}.
 
 \subsection{Privacy and Compliance}
-Radiographs are protected health information. In a US deployment the hospital is a covered
-entity under HIPAA \cite{hipaa}, and the vendor would be a business associate bound by a business
-associate agreement. Images for development must be de-identified, either by the Safe Harbor
-method (removal of the 18 identifiers, including dates and device identifiers) or by expert
-determination. For radiographs this means scrubbing DICOM headers \emph{and} burned-in text, since
-names, dates and hospital labels are often printed on the film. In Colombia, Ley 1581 de 2012
-\cite{ley1581} treats health data as sensitive. Its processing requires prior, express and
-informed consent unless an exception applies, and international transfers are restricted to
-countries with adequate protection. In Europe the GDPR \cite{gdpr2016} adds purpose limitation
-and data-protection impact assessments. Our own handling was simple because PneumoniaMNIST is
-public and already de-identified. The files are downloaded and verified by checksum, they are
-never committed to the repository, and no attempt is made to re-identify any patient. A real
-system would also need access control and audit logs for every inference, encryption in transit
-and at rest, retention limits, and a governance process for the secondary use of images for
-retraining. Federated learning or on-premise training would let hospitals contribute without
-exporting images.
+The system processes several kinds of data:
+\begin{itemize}
+\item continuous kinematic and kinetic signals: ankle angle, angular rate and COP;
+\item anthropometry (height, mass, foot length);
+\item diagnosis-related parameters, because the impairment type drives the therapy;
+\item fall events.
+\end{itemize}
+These are health data. Gait and sway patterns are also known to be biometric identifiers, so even
+``anonymous'' traces may re-identify a person. Under HIPAA \cite{hipaa}, a clinic using the device
+is a covered entity, and the manufacturer that receives logs for monitoring is a business
+associate, which needs a business-associate agreement. Data leaving the clinic should be
+de-identified: no names, no dates beyond the year, and patient identifiers replaced by keyed
+pseudonyms. Under Colombian law, health and biometric data are sensitive data (Ley~1581 de 2012,
+Art.~5) \cite{ley1581}. Their processing is prohibited unless the holder gives explicit consent or
+another exception applies, such as statistical or scientific purposes with identity suppressed
+(Art.~6).
+
+The consent form must say that sensor logs are stored and may be used to improve the model, and
+that refusing this does not affect treatment. Our design minimises data by default:
+\begin{itemize}
+\item The controller and the warning run on the device and need no cloud connection.
+\item Only 20~s of signals around each fall or alarm, plus daily aggregates, are uploaded.
+\item Uploads are encrypted in transit and at rest.
+\item Access is role-based, and retention is limited.
+\end{itemize}
+Federated or on-site re-training avoids pooling raw traces when the model is updated. This
+project's own data are synthetic. A real study would need ethics-committee approval, informed
+consent and a data-management plan.
 
 \subsection{Fairness and Bias}
-The workshop asks whether the model performs equally across age, sex, race, hospital, scanner and
-disease severity. \textbf{For this dataset the question cannot be answered.} PneumoniaMNIST
-contains no age, sex, ethnicity, hospital or scanner metadata. All images come from one centre in
-Guangzhou and from children aged one to five, so the model has been validated for exactly one
-population, and any claim beyond it would be unsupported. This matters because chest-radiograph
-models have been shown to under-diagnose under-served groups \cite{seyyedkalantari2021}, because
-proxies hidden in health data can encode historical disparities
-\cite{gianfrancesco2018,obermeyer2019}, and because pneumonia models have learned to recognise the
-hospital instead of the disease \cite{zech2018}.
+\label{sec:fair}
+The brief asks whether the model performs equally across subgroups. Here the natural subgroups are
+sex, age group, impairment, sensor grade and body mass, all balanced by construction in the test
+cohort (Table~\ref{tab:subgroups}, Fig.~\ref{fig:subgroups}). Two kinds of disparity appear.
 
-What we \emph{can} audit is hidden stratification by image acquisition \cite{oakdenrayner2020}
-(Table~\ref{tab:subgroups}, Fig.~\ref{fig:subgroups}). The model's sensitivity is uniformly high,
-but its specificity varies from \exposureLowSpec{} to \exposureHighSpec{} across exposure terciles,
-and one feature-space cluster contains normal radiographs that are almost all misclassified
-(specificity \clusterASpec). If such acquisition differences correlate with a population, for
-example a hospital with older equipment that serves poorer patients, the false-alarm burden would
-fall disproportionately on that population. This audit can only reveal disparities in acquisition,
-not in demographics.
+\begin{table}[!t]
+\caption{Fall-Warning Performance by Subgroup (Fine-Tuned LSTM, Test Cohort, Validation F1 Threshold)}
+\label{tab:subgroups}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccccc}
+\hline
+\textbf{Group} & \textbf{Level} & \textbf{Patients} & \textbf{Falls} & \textbf{AUPRC} & \textbf{Sens} & \textbf{Spec} & \textbf{PPV} & \textbf{Warned $\geq$200 ms} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
+\input{../runs/workshop6/generated/tab_subgroups.tex}
+\end{tabular}}
+\end{table}
 
-To address these gaps before any deployment, the evaluation set would need patient metadata (age
-band, sex, site, scanner and, where lawful, ethnicity) and a pre-specified subgroup analysis with
-confidence intervals. Thresholds would be set per site, monitoring would be stratified by subgroup,
-and retraining would rebalance or reweight under-represented groups. Disparities would be reported
-openly rather than averaged away.
+\figc{\textwidth}{fig_subgroups}{Fairness audit. (a--b) Fall warning by subgroup: share of falls
+warned $\geq$200~ms ahead and false alarms per hour. (c) Fall rate of four controllers by body-mass
+tertile.}{fig:subgroups}
+
+\textbf{Data and device disparities in the warning.} Sensor grade drives the largest gap:
+\begin{itemize}
+\item consumer-grade devices raise \subDeviceConsumerFA{} false alarms per hour, against
+\subDeviceClinicFA{} for clinic-grade devices;
+\item their AUPRC is \subDeviceConsumerAUPRC{} against \subDeviceClinicAUPRC.
+\end{itemize}
+Women receive \subSexFFA{} false alarms per hour against \subSexMFA{} for men. Their feet are
+shorter, so the same sensor noise is a larger fraction of their limits of stability after
+normalisation. Older patients have a lower AUPRC (\subAgeOlderAUPRC{} against \subAgeYoungAUPRC{}
+for the young), since their delayed and noisier control makes falls less predictable from 0.32~s
+of history.
+
+These gaps matter clinically. A centre that buys cheaper insoles, or treats mostly older women, will
+see more alarm fatigue. The mitigations are:
+\begin{itemize}
+\item report the metrics per device and per subgroup in the labelling;
+\item set the threshold per device grade (the PCCP allows it);
+\item collect more training data from the under-served strata, i.e.\ stratified recruitment.
+\end{itemize}
+
+\textbf{Mechanical disparities in the assistance.} The toppling torque $mgh$ scales with mass and height, but the exoskeleton's torque limit
+(50~N\,m) and the bang-bang levels of the zero-shot DQN do not. Fixed torque levels are
+therefore \emph{relatively} larger for light patients and smaller for heavy ones:
+\begin{itemize}
+\item the zero-shot DQN topples \ctrlDqnTwoZeroshotMassLight{} of light patients' trials against
+\ctrlDqnTwoZeroshotMassHeavy{} of heavy patients';
+\item gravity compensation saturates the actuator \ctrlGravitySatHeavy\% of the time in heavy
+patients against \ctrlGravitySatLight\% in light ones.
+\end{itemize}
+Under the tuned PD, whose gains are expressed in units of each patient's $mgh$, the mass gap is
+small (\ctrlPdMassLight{} light, \ctrlPdMassHeavy{} heavy). The largest disparity of every
+controller is by \emph{impairment}. Patients with weakness fall in \ctrlPdImpWeakness{} of PD
+trials against \ctrlPdImpNone{} without impairment, and in \ctrlDqnFiveFinetuneImpWeakness{} of
+DQN-5 trials. They need plantarflexion support that a damper does not provide, and they are a
+minority of the training cohort that the average-reward objective under-weights. Women and older
+patients also fall more under every controller (PD: \ctrlPdSexF{} against \ctrlPdSexM; older
+\ctrlPdAgeOlder{} against young \ctrlPdAgeYoung).
+
+These biases come from the device's design and the training objective, not from the data. They
+would survive any amount of re-training. The fixes are scaling the gains by $mgh$, sizing the
+actuator to the patient, and optimising a worst-subgroup objective, or reporting per subgroup. Our
+virtual cohort has no race or ethnicity attribute. Real deployments should audit them, because
+anthropometry and the prevalence of impairments differ between populations, and because proxies
+used in clinical algorithms can encode structural bias \cite{obermeyer2019, rajkomar2018}.
 
 \subsection{Explainability for Clinicians}
-Could a radiologist understand and trust this model? Partly. Every prediction can be shown with its probability (whose calibration is limited, see
-Section~\ref{sec:eval}), the operating point in use and a Grad-CAM overlay. The overlay
-passed the two checks that matter for trust: it is faithful (deletion AUC \delGradcam{} against
-\delRandom{} for a random order) and it depends on the learned weights (randomisation
-$\rho=\randRho$). But a Grad-CAM map at $8\times8$ resolution is not a localisation of the
-opacity, and studies on chest radiographs show that saliency maps localise abnormalities poorly
-\cite{arun2021}. The maps are therefore \emph{actionable} in one specific way: as a sanity overlay
-that lets a reader reject a prediction driven by something outside the lungs (failure mode~C). They
-are not evidence that the model has seen the pneumonia. For a high-stakes decision, Caruana
-\emph{et al.} \cite{caruana2015} and Rudin \cite{rudin2019} argue that clinicians are better served
-by models whose reasoning they can inspect directly. A realistic interface would show the
-probability with its uncertainty band, a short list of the five most similar training images with
-their labels, and the overlay, and it would describe the model's documented failure modes in its
-instructions for use. A user study with radiologists, which we could not run, is the missing step.
+Can therapists understand and trust the system?
+\begin{itemize}
+\item \emph{The controllers} are explainable in the clinician's own vocabulary. Their local gains
+(Section~\ref{sec:xai}) read as ``virtual stiffness'' and ``virtual damping''. The tuned PD is a
+pure damper, which a therapist can verify by feeling the device resist motion, not position. A
+learned policy should be summarised in the same terms before release, and its deviations from a
+PD flagged.
+\item \emph{The warning} is explained by integrated gradients. The attributions concentrate on COM
+position and velocity in the last 100~ms, the variables of the XcoM rule therapists already know.
+The display should show the risk, the margin of stability and the channel that drove the alarm,
+not a heat map.
+\item The explanations are actionable in two ways. A run of false alarms attributed to the COP
+during insole dropouts tells the engineer to replace an insole, not to retrain the model. An alarm
+attributed mainly to the assist channel would warn that the model is reading the controller rather
+than the patient; Section~\ref{sec:xai} checked this shortcut and found the assist channel carries
+only \shareActionPos\% of the attribution, but the check must be repeated after every retraining.
+\item No expert review was possible in this course. A real evaluation would ask three
+physiotherapists to rate the explanations of 50 sampled alarms for plausibility and usefulness
+(Likert scale) and would measure inter-rater agreement.
+\end{itemize}
 
 \subsection{Deployment Challenges}
-Technically, the model would run as a DICOM node or a PACS plug-in. It would receive images
-through DICOM or HL7~FHIR, preprocess them exactly as in training (same resizing, contrast
-normalisation and training statistics) and return a structured result with the probability, the
-operating-point decision and the overlay. An input-quality gate must reject lateral views,
-adult or non-chest images and unreadable exposures before inference, because the model has never
-seen them. The thresholds must be re-validated locally, since the test set already shows that
-prevalence and acquisition change PPV and NPV (Fig.~\ref{fig:threshold}). Organisationally, a
-silent-mode pilot, in which the model runs without showing its output, would measure local
-performance before go-live. Users would need training on what the probability means, on the
-operating point in use and on the documented failure modes, and the workflow must define who is
-responsible when the model and the reader disagree. After go-live, \emph{monitoring} is
-essential. It would track the input distribution (intensity statistics, the
-reconstruction error of the Workshop~4 autoencoder as a label-free drift signal, as used for the
-Workshop~3 controllers), the output distribution (share of positives, mean probability) and,
-through a sample of confirmed outcomes, sensitivity, specificity and calibration. Alert limits
-would trigger a review, and retraining would follow the predetermined change control plan
-\cite{fda2024} with a locked test set and a subgroup report for each new version. Finally, models
-degrade silently under dataset shift \cite{finlayson2021}. A fixed review cadence and a simple
-way for clinicians to report suspected errors are as important as the model itself.
+\textbf{Engineering.}
+\begin{itemize}
+\item Inference must run on the device within the 20~ms control period. The LSTM and the
+controllers do: at most 54k parameters, under 1~ms on a CPU.
+\item A watchdog must cut the assist if the encoder or the insoles fail.
+\item The calibration second must be enforced. Our ablation shows that uncalibrated sensors cost
+\ablATwoADelta{} AUPRC.
+\item Every software change needs regression tests on the virtual cohort, including the
+adversarial stress test, before release.
+\end{itemize}
 
+\textbf{Monitoring and drift.} Each centre should be monitored per device for:
+\begin{itemize}
+\item alarm and fall rates;
+\item the share of falls warned in time;
+\item the distribution of calibration offsets and the dropout rate, which signal sensor
+degradation;
+\item the assistance level per patient over the programme, which signals over-reliance.
+\end{itemize}
+A sustained shift beyond pre-specified control limits triggers investigation. Retraining happens
+under the PCCP with a locked validation cohort, never on the fly.
+
+\textbf{Organisational.} Therapists need training on what the alarm means and does not mean, on
+how to choose the threshold, and on when to turn the assist off to let the patient work. The
+harness must stay. The system is an \emph{additional} layer of safety, not a replacement for
+supervision, at least until a clinical study shows otherwise.
+
+\textbf{Sim-to-real.} The largest obstacle is that every patient in this report is virtual. A
+staged plan would:
+\begin{enumerate}
+\item identify each real patient's model parameters (delay, stiffness, strength) from a short
+system-identification session;
+\item re-validate the predictor on recorded perturbation trials with annotated falls;
+\item run the controllers first in ``shadow mode'', where they compute but do not act;
+\item run a feasibility study with the harness.
+\end{enumerate}
+The physics-based normalisation and the domain randomisation over 160 virtual patients are the
+features most likely to survive this transfer \cite{tobin2017, zhao2020}.
 
 %% ======================================================================
 \section{Conclusions and Future Work}
-This final workshop transferred the techniques built for CartPole failure prediction to paediatric
-pneumonia detection on PneumoniaMNIST and evaluated the result as a clinical tool. Five
-conclusions follow.
+\textbf{Transfer success.} CartPole turned out to be a sound source domain for medical robotics.
+The reason is not that its weights transfer. It is that its \emph{structure} does: an inverted
+pendulum, a 20~ms decision loop, a failure defined by a limit and a ``stay up'' objective. Once a
+causal, physics-based preprocessing expressed every patient in CartPole's dimensionless state, the
+results were as follows:
+\begin{itemize}
+\item \emph{W1}: its feature code and protocol worked unchanged, with strong retrained trees.
+\item \emph{W2}: the LSTM ranked patients' windows well zero-shot (AUROC \LstmZeroshotAUROC) and
+became the best fall predictor after fine-tuning (AUPRC \LstmFinetuneAUPRC).
+\item \emph{W3}: the DQN learned a usable assist policy once its output head was redesigned.
+\item \emph{W4}: the $\beta$-VAE became a label-free monitor.
+\item \emph{W5}: the adversarial-agent idea carried over as a stress test, and its critic as a warm
+start for two new GANs.
+\end{itemize}
+Across all of them, transferred weights gave a jump-start but never a clearly higher final performance,
+even with only 16 patients. The medical-specific adaptation carried the results: calibration,
+dropout handling, causal filtering and normalisation by the limits of stability.
 
-\emph{What transferred was the method, not the weights.} The Workshop~2 training recipe, the
-leakage-free protocol, the validation thresholds and the class weighting of Workshop~1 produced a
-small CNN, trained from scratch, that reaches test AUC \selAUC{} (CI \selAUClo--\selAUChi) and
-accuracy \DefAcc{}. This is above every published ResNet baseline on the same images and close to
-the best published AutoML system. Among the weight transfers, only the Workshop~2 LSTM showed
-measurable transferable computation (frozen: \aucRowFrozen{} against \aucRowRandom{} for random
-weights), and none beat training from scratch. Autoencoder pre-training (W4) was neutral,
-normal-only anomaly detection (W4) failed (AUC \aucAnomaly), and synthetic radiographs (W5) were
-neutral because the classifier considered many of them pneumonia-like.
+\textbf{Clinical implications.}
+\begin{enumerate}
+\item A warning 0.46~s before a fall with about 19 false alarms per hour is within the range of
+published pre-impact detectors, on a harder task, and good enough for a supervised training
+session.
+\item The best assist controller is the simplest: a damper in units of the patient's own $mgh$.
+Every learned controller must be benchmarked against it, and against adversarial pushes, not
+only random ones.
+\item Two published or transferred controllers, gravity compensation and the zero-shot CartPole
+agent, \emph{increase} falls. This is a reminder that ``assistive'' is a claim to be tested, not
+a property of the device.
+\item Patients with weakness, women, older adults and users of consumer-grade sensors are served
+worse. These are disparities of device design and training objective that more data alone would
+not fix.
+\end{enumerate}
 
-\emph{Validation performance is not deployment performance.} Every model scored higher on
-validation than on the separately collected test set, and thresholds chosen on validation did not
-all hold on test. Re-validating them locally fixed the operating points. Prevalence changes PPV
-dramatically (\YouPPVfive{} at 5\% prevalence).
+\textbf{Limitations.}
+\begin{itemize}
+\item Every patient is simulated. The model is a single-link pendulum with an ankle strategy: no
+hip strategy, no stepping and no fatigue or learning across trials.
+\item Falls are defined physically and are therefore labelled perfectly. Real annotations would be
+noisier.
+\item The RL budgets were small (about 260k transitions), and DQN results varied between seeds.
+\item The interpretability analysis lacks expert review.
+\end{itemize}
 
-\emph{The overall AUC hides clinically meaningful failures.} Specificity drops to
-\exposureHighSpec{} on over-exposed films and to \clusterASpec{} in a cluster of normal images that
-resemble training pneumonias.
+\textbf{Path to real-world deployment.}
+\begin{enumerate}
+\item Identify each patient's model parameters from a short calibration session and re-validate
+the predictor on recorded perturbation trials with video-annotated falls.
+\item Retrain the controllers with a worst-subgroup objective and gains normalised by $mgh$, and
+add plantarflexion support for weak patients.
+\item Run the controllers in shadow mode, then in a harness-protected feasibility study with
+falls per session as the end point.
+\item Prepare a 510(k) or De Novo submission under 21~CFR~890.3480 with a locked model and a PCCP
+for site-specific threshold updates.
+\end{enumerate}
+On the methods side, the next steps are robust adversarial training of the controllers against
+the GAN adversary \cite{pinto2017}, a multi-segment body model, and real posturography data.
 
-\emph{The explanations are faithful and sane, but coarse.} Grad-CAM passed deletion and
-randomisation checks and kept most of its mass inside the thorax. It also exposed a shortcut: a
-framed radiograph called pneumonia on the strength of its black border. Without a radiologist's
-review, the maps can flag implausible decisions but cannot confirm plausible ones.
+\section*{Acknowledgment}
+The authors thank the Machine Learning course staff for the team assignment and for clarifying
+that it takes precedence over the generic medical-imaging examples of the Workshop~6 brief.
 
-\emph{The model is not ready for clinical use.} It would be a category~II SaMD (triage), with a
-510(k) or De~Novo path that requires multi-site, prospective evidence, an adjudicated reference
-standard, a predetermined change control plan and a demographic subgroup analysis that this
-dataset cannot support.
-
-\textbf{Future work.} The next steps follow directly from these limitations: an external
-validation set (for example another paediatric centre); a reader study with radiologists, both to
-compare performance and to evaluate the explanations; full-resolution training with
-ImageNet or radiograph-specific pre-training; lung segmentation, to make the anatomical check
-exact; conformal prediction, to replace the hard label with a calibrated ``uncertain'' band; and,
-for the CartPole side of the project, a dynamics-respecting generator that could finally make
-synthetic data useful.
-
-
-\section*{Reproducibility}
-Code in \path{src/w6/}: \path{medical_preprocessing.py} (download and checksum, contrast
-normalisation, augmentation, class weights, acquisition strata), \path{models.py} (PneumoCNN,
-autoencoder, Row-LSTM, X-ray WGAN-GP), \path{transfer.py} (every transfer experiment; \texttt{--plan}
-runs them all in order), \path{medical_metrics.py} (clinical metrics, operating points, calibration,
-decision curve, bootstrap), \path{interpretability.py} (Grad-CAM, occlusion, deletion, randomisation
-and border checks), \path{evaluate_medical.py} (selection and the complete clinical evaluation) and
-\path{make_report_w6.py} (figures, tables and every number of this report). The selected model is
-\path{checkpoints/workshop6/medical_best.pt}, a copy of the run \texttt{\selRun}. All other
-checkpoints, the validation and test predictions of every run (\path{runs/workshop6/preds/}), the
-training logs, the explanations and the synthetic radiographs are in \path{checkpoints/workshop6/}
-and \path{runs/workshop6/}. The Workshop~2 weights are read from
-\path{checkpoints/workshop2/model_best.pt} and the Workshop~5 WGAN-GP code from \path{src/w5/gan.py}.
-The data are downloaded from Zenodo record 10519652 and checked by SHA-256. Seeds 42, 7 and 99;
-PyTorch on CPU; the Colab notebook \path{notebooks/workshop6_colab.ipynb} reproduces the evaluation
-in about ten minutes. The repository is tagged \texttt{v1.0-medical-final}.
-
-
+%% ======================================================================
 \begin{thebibliography}{99}
 \bibitem{barto1983} A.~G. Barto, R.~S. Sutton, and C.~W. Anderson, ``Neuronlike adaptive elements that can solve difficult learning control problems,'' \emph{IEEE Trans. Syst., Man, Cybern.}, vol.~SMC-13, no.~5, pp.~834--846, 1983.
-\bibitem{brockman2016} G.~Brockman \emph{et al.}, ``OpenAI Gym,'' arXiv:1606.01540, 2016.
-\bibitem{who2022} World Health Organization, ``Pneumonia in children,'' Fact sheet, 2022. [Online]. Available: https://www.who.int/news-room/fact-sheets/detail/pneumonia
-\bibitem{neuman2012} M.~I. Neuman \emph{et al.}, ``Variability in the interpretation of chest radiographs for the diagnosis of pneumonia in children,'' \emph{J. Hosp. Med.}, vol.~7, no.~4, pp.~294--298, 2012.
-\bibitem{oakdenrayner2020} L.~Oakden-Rayner, J.~Dunnmon, G.~Carneiro, and C.~R\'e, ``Hidden stratification causes clinically meaningful failures in machine learning for medical imaging,'' in \emph{Proc. ACM Conf. Health, Inference, and Learning (CHIL)}, 2020, pp.~151--159.
-\bibitem{yang2023} J.~Yang \emph{et al.}, ``MedMNIST v2 -- A large-scale lightweight benchmark for 2D and 3D biomedical image classification,'' \emph{Sci. Data}, vol.~10, art.~41, 2023.
-\bibitem{kermany2018} D.~S. Kermany \emph{et al.}, ``Identifying medical diagnoses and treatable diseases by image-based deep learning,'' \emph{Cell}, vol.~172, no.~5, pp.~1122--1131.e9, 2018.
-\bibitem{raghu2019} M.~Raghu, C.~Zhang, J.~Kleinberg, and S.~Bengio, ``Transfusion: Understanding transfer learning for medical imaging,'' in \emph{Proc. NeurIPS}, 2019, pp.~3347--3357.
-\bibitem{pizer1987} S.~M. Pizer \emph{et al.}, ``Adaptive histogram equalization and its variations,'' \emph{Comput. Vis. Graph. Image Process.}, vol.~39, no.~3, pp.~355--368, 1987.
-\bibitem{imdrf2014} IMDRF SaMD Working Group, ``Software as a medical device: Possible framework for risk categorization and corresponding considerations,'' IMDRF/SaMD WG/N12FINAL, 2014.
-\bibitem{wu2021} E.~Wu, K.~Wu, R.~Daneshjou, D.~Ouyang, D.~E. Ho, and J.~Zou, ``How medical AI devices are evaluated: Limitations and recommendations from an analysis of FDA approvals,'' \emph{Nat. Med.}, vol.~27, pp.~582--584, 2021.
-\bibitem{fda2019} U.S. Food and Drug Administration, ``Proposed regulatory framework for modifications to artificial intelligence/machine learning (AI/ML)-based software as a medical device (SaMD),'' Discussion paper, Apr. 2019.
-\bibitem{fda2021} U.S. Food and Drug Administration, ``Artificial intelligence/machine learning (AI/ML)-based software as a medical device (SaMD) action plan,'' Jan. 2021.
-\bibitem{fda2024} U.S. Food and Drug Administration, ``Marketing submission recommendations for a predetermined change control plan for artificial intelligence-enabled device software functions,'' Final guidance, Dec. 2024.
-\bibitem{mdr2017} European Parliament and Council, ``Regulation (EU) 2017/745 on medical devices,'' \emph{Off. J. Eur. Union}, L~117, 2017.
-\bibitem{aiact2024} European Parliament and Council, ``Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (Artificial Intelligence Act),'' \emph{Off. J. Eur. Union}, 2024.
-\bibitem{decreto4725} Ministerio de la Protecci\'on Social, Rep\'ublica de Colombia, ``Decreto 4725 de 2005, por el cual se reglamenta el r\'egimen de registros sanitarios, permiso de comercializaci\'on y vigilancia sanitaria de los dispositivos m\'edicos para uso humano,'' 2005.
-\bibitem{hipaa} U.S. Department of Health and Human Services, ``Standards for privacy of individually identifiable health information (HIPAA Privacy Rule),'' 45 CFR Parts 160 and 164.
-\bibitem{gdpr2016} European Parliament and Council, ``Regulation (EU) 2016/679 (General Data Protection Regulation),'' \emph{Off. J. Eur. Union}, L~119, 2016.
-\bibitem{ley1581} Congreso de la Rep\'ublica de Colombia, ``Ley Estatutaria 1581 de 2012, por la cual se dictan disposiciones generales para la protecci\'on de datos personales,'' 2012.
-\bibitem{finlayson2021} S.~G. Finlayson \emph{et al.}, ``The clinician and dataset shift in artificial intelligence,'' \emph{N. Engl. J. Med.}, vol.~385, no.~3, pp.~283--286, 2021.
-\bibitem{selvaraju2017} R.~R. Selvaraju, M.~Cogswell, A.~Das, R.~Vedantam, D.~Parikh, and D.~Batra, ``Grad-CAM: Visual explanations from deep networks via gradient-based localization,'' in \emph{Proc. ICCV}, 2017, pp.~618--626.
-\bibitem{zeiler2014} M.~D. Zeiler and R.~Fergus, ``Visualizing and understanding convolutional networks,'' in \emph{Proc. ECCV}, 2014, pp.~818--833.
-\bibitem{petsiuk2018} V.~Petsiuk, A.~Das, and K.~Saenko, ``RISE: Randomized input sampling for explanation of black-box models,'' in \emph{Proc. BMVC}, 2018.
-\bibitem{adebayo2018} J.~Adebayo, J.~Gilmer, M.~Muelly, I.~Goodfellow, M.~Hardt, and B.~Kim, ``Sanity checks for saliency maps,'' in \emph{Proc. NeurIPS}, 2018, pp.~9505--9515.
-\bibitem{arun2021} N.~Arun \emph{et al.}, ``Assessing the trustworthiness of saliency maps for localizing abnormalities in medical imaging,'' \emph{Radiol. Artif. Intell.}, vol.~3, no.~6, e200267, 2021.
-\bibitem{zech2018} J.~R. Zech, M.~A. Badgeley, M.~Liu, A.~B. Costa, J.~J. Titano, and E.~K. Oermann, ``Variable generalization performance of a deep learning model to detect pneumonia in chest radiographs: A cross-sectional study,'' \emph{PLOS Med.}, vol.~15, no.~11, e1002683, 2018.
-\bibitem{degrave2021} A.~J. DeGrave, J.~D. Janizek, and S.-I. Lee, ``AI for radiographic COVID-19 detection selects shortcuts over signal,'' \emph{Nat. Mach. Intell.}, vol.~3, pp.~610--619, 2021.
-\bibitem{geirhos2020} R.~Geirhos \emph{et al.}, ``Shortcut learning in deep neural networks,'' \emph{Nat. Mach. Intell.}, vol.~2, pp.~665--673, 2020.
-\bibitem{seyyedkalantari2021} L.~Seyyed-Kalantari, H.~Zhang, M.~B.~A. McDermott, I.~Y. Chen, and M.~Ghassemi, ``Underdiagnosis bias of artificial intelligence algorithms applied to chest radiographs in under-served patient populations,'' \emph{Nat. Med.}, vol.~27, pp.~2176--2182, 2021.
-\bibitem{guo2017} C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{Proc. ICML}, 2017, pp.~1321--1330.
-\bibitem{vickers2006} A.~J. Vickers and E.~B. Elkin, ``Decision curve analysis: A novel method for evaluating prediction models,'' \emph{Med. Decis. Making}, vol.~26, no.~6, pp.~565--574, 2006.
-\bibitem{youden1950} W.~J. Youden, ``Index for rating diagnostic tests,'' \emph{Cancer}, vol.~3, no.~1, pp.~32--35, 1950.
-\bibitem{efron1993} B.~Efron and R.~J. Tibshirani, \emph{An Introduction to the Bootstrap}. New York, NY, USA: Chapman \& Hall, 1993.
-\bibitem{platt1999} J.~Platt, ``Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods,'' in \emph{Advances in Large Margin Classifiers}. Cambridge, MA, USA: MIT Press, 1999, pp.~61--74.
-\bibitem{rajpurkar2017} P.~Rajpurkar \emph{et al.}, ``CheXNet: Radiologist-level pneumonia detection on chest X-rays with deep learning,'' arXiv:1711.05225, 2017.
-\bibitem{esteva2019} A.~Esteva \emph{et al.}, ``A guide to deep learning in healthcare,'' \emph{Nat. Med.}, vol.~25, pp.~24--29, 2019.
-\bibitem{gianfrancesco2018} M.~A. Gianfrancesco, S.~Tamang, J.~Yazdany, and G.~Schmajuk, ``Potential biases in machine learning algorithms using electronic health record data,'' \emph{JAMA Intern. Med.}, vol.~178, no.~11, pp.~1544--1547, 2018.
-\bibitem{caruana2015} R.~Caruana, Y.~Lou, J.~Gehrke, P.~Koch, M.~Sturm, and N.~Elhadad, ``Intelligible models for healthcare: Predicting pneumonia risk and hospital 30-day readmission,'' in \emph{Proc. ACM SIGKDD}, 2015, pp.~1721--1730.
-\bibitem{rajkomar2018} A.~Rajkomar \emph{et al.}, ``Scalable and accurate deep learning with electronic health records,'' \emph{npj Digit. Med.}, vol.~1, art.~18, 2018.
-\bibitem{obermeyer2019} Z.~Obermeyer, B.~Powers, C.~Vogeli, and S.~Mullainathan, ``Dissecting racial bias in an algorithm used to manage the health of populations,'' \emph{Science}, vol.~366, no.~6464, pp.~447--453, 2019.
-\bibitem{rudin2019} C.~Rudin, ``Stop explaining black box machine learning models for high stakes decisions and use interpretable models instead,'' \emph{Nat. Mach. Intell.}, vol.~1, pp.~206--215, 2019.
-\bibitem{kelly2019} C.~J. Kelly, A.~Karthikesalingam, M.~Suleyman, G.~Corrado, and D.~King, ``Key challenges for delivering clinical impact with artificial intelligence,'' \emph{BMC Med.}, vol.~17, art.~195, 2019.
-\bibitem{mongan2020} J.~Mongan, L.~Moy, and C.~E. Kahn, ``Checklist for artificial intelligence in medical imaging (CLAIM): A guide for authors and reviewers,'' \emph{Radiol. Artif. Intell.}, vol.~2, no.~2, e200029, 2020.
-\bibitem{he2016} K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. CVPR}, 2016, pp.~770--778.
-\bibitem{hochreiter1997} S.~Hochreiter and J.~Schmidhuber, ``Long short-term memory,'' \emph{Neural Comput.}, vol.~9, no.~8, pp.~1735--1780, 1997.
-\bibitem{loshchilov2019} I.~Loshchilov and F.~Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. ICLR}, 2019.
 \bibitem{mnih2015} V.~Mnih \emph{et al.}, ``Human-level control through deep reinforcement learning,'' \emph{Nature}, vol.~518, pp.~529--533, 2015.
+\bibitem{schulman2017} J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford, and O.~Klimov, ``Proximal policy optimization algorithms,'' arXiv:1707.06347, 2017.
+\bibitem{hochreiter1997} S.~Hochreiter and J.~Schmidhuber, ``Long short-term memory,'' \emph{Neural Comput.}, vol.~9, no.~8, pp.~1735--1780, 1997.
 \bibitem{kingma2014} D.~P. Kingma and M.~Welling, ``Auto-encoding variational Bayes,'' in \emph{Proc. ICLR}, 2014.
-\bibitem{goodfellow2014} I.~J. Goodfellow \emph{et al.}, ``Generative adversarial nets,'' in \emph{Proc. NeurIPS}, 2014, pp.~2672--2680.
+\bibitem{goodfellow2014} I.~Goodfellow \emph{et al.}, ``Generative adversarial nets,'' in \emph{Proc. NeurIPS}, 2014, pp.~2672--2680.
 \bibitem{gulrajani2017} I.~Gulrajani, F.~Ahmed, M.~Arjovsky, V.~Dumoulin, and A.~Courville, ``Improved training of Wasserstein GANs,'' in \emph{Proc. NeurIPS}, 2017, pp.~5767--5777.
-\bibitem{heusel2017} M.~Heusel, H.~Ramsauer, T.~Unterthiner, B.~Nessler, and S.~Hochreiter, ``GANs trained by a two time-scale update rule converge to a local Nash equilibrium,'' in \emph{Proc. NeurIPS}, 2017, pp.~6626--6637.
-\bibitem{fridadar2018} M.~Frid-Adar, I.~Diamant, E.~Klang, M.~Amitai, J.~Goldberger, and H.~Greenspan, ``GAN-based synthetic medical image augmentation for increased CNN performance in liver lesion classification,'' \emph{Neurocomputing}, vol.~321, pp.~321--331, 2018.
-\bibitem{collins2024} G.~S. Collins \emph{et al.}, ``TRIPOD+AI statement: Updated guidance for reporting clinical prediction models that use regression or machine learning methods,'' \emph{BMJ}, vol.~385, e078378, 2024.
+\bibitem{heusel2017} M.~Heusel, H.~Ramsauer, T.~Unterthiner, B.~Nessler, and S.~Hochreiter, ``GANs trained by a two time-scale update rule converge to a local Nash equilibrium,'' in \emph{Proc. NeurIPS}, 2017.
+\bibitem{pan2010} S.~J. Pan and Q.~Yang, ``A survey on transfer learning,'' \emph{IEEE Trans. Knowl. Data Eng.}, vol.~22, no.~10, pp.~1345--1359, 2010.
+\bibitem{yosinski2014} J.~Yosinski, J.~Clune, Y.~Bengio, and H.~Lipson, ``How transferable are features in deep neural networks?'' in \emph{Proc. NeurIPS}, 2014, pp.~3320--3328.
+\bibitem{tobin2017} J.~Tobin, R.~Fong, A.~Ray, J.~Schneider, W.~Zaremba, and P.~Abbeel, ``Domain randomization for transferring deep neural networks from simulation to the real world,'' in \emph{Proc. IEEE/RSJ IROS}, 2017, pp.~23--30.
+\bibitem{zhao2020} W.~Zhao, J.~P. Queralta, and T.~Westerlund, ``Sim-to-real transfer in deep reinforcement learning for robotics: a survey,'' in \emph{Proc. IEEE SSCI}, 2020, pp.~737--744.
+\bibitem{pinto2017} L.~Pinto, J.~Davidson, R.~Sukthankar, and A.~Gupta, ``Robust adversarial reinforcement learning,'' in \emph{Proc. ICML}, 2017, pp.~2817--2826.
+\bibitem{deboer2005} P.-T. de~Boer, D.~P. Kroese, S.~Mannor, and R.~Y. Rubinstein, ``A tutorial on the cross-entropy method,'' \emph{Ann. Oper. Res.}, vol.~134, pp.~19--67, 2005.
+\bibitem{who2026} World Health Organization, ``Falls,'' fact sheet, Oct.~2026. [Online]. Available: \url{https://www.who.int/news-room/fact-sheets/detail/falls}
+\bibitem{mansfield2015} A.~Mansfield, J.~S. Wong, J.~Bryce, S.~Knorr, and K.~K. Patterson, ``Does perturbation-based balance training prevent falls? Systematic review and meta-analysis of preliminary randomized controlled trials,'' \emph{Phys. Ther.}, vol.~95, no.~5, pp.~700--709, 2015.
+\bibitem{winter1995} D.~A. Winter, ``Human balance and posture control during standing and walking,'' \emph{Gait Posture}, vol.~3, no.~4, pp.~193--214, 1995.
+\bibitem{peterka2002} R.~J. Peterka, ``Sensorimotor integration in human postural control,'' \emph{J. Neurophysiol.}, vol.~88, no.~3, pp.~1097--1118, 2002.
+\bibitem{loram2002} I.~D. Loram and M.~Lakie, ``Direct measurement of human ankle stiffness during quiet standing: the intrinsic mechanical stiffness is insufficient for stability,'' \emph{J. Physiol.}, vol.~545, no.~3, pp.~1041--1053, 2002.
+\bibitem{mahboobin2007} A.~Mahboobin, P.~J. Loughlin, and M.~S. Redfern, ``A model-based approach to attention and sensory integration in postural control of older adults,'' \emph{Neurosci. Lett.}, vol.~429, no.~2--3, pp.~147--151, 2007.
+\bibitem{hof2005} A.~L. Hof, M.~G.~J. Gazendam, and W.~E. Sinke, ``The condition for dynamic stability,'' \emph{J. Biomech.}, vol.~38, no.~1, pp.~1--8, 2005.
+\bibitem{pai1997} Y.-C. Pai and J.~Patton, ``Center of mass velocity-position predictions for balance control,'' \emph{J. Biomech.}, vol.~30, no.~4, pp.~347--354, 1997.
+\bibitem{horak2006} F.~B. Horak, ``Postural orientation and equilibrium: what do we need to know about neural control of balance to prevent falls?'' \emph{Age Ageing}, vol.~35, suppl.~2, pp.~ii7--ii11, 2006.
+\bibitem{emmens2018} A.~R. Emmens, E.~H.~F. van~Asseldonk, and H.~van~der~Kooij, ``Effects of a powered ankle-foot orthosis on perturbed standing balance,'' \emph{J. NeuroEng. Rehabil.}, vol.~15, art.~50, 2018.
+\bibitem{raz2024} D.~Raz, V.~Joshi, B.~R. Umberger, and N.~Ozay, ``Ankle exoskeletons may hinder standing balance in simple models of older and younger adults,'' arXiv:2408.05418, 2024.
+\bibitem{young2017} A.~J. Young and D.~P. Ferris, ``State of the art and future directions for lower limb robotic exoskeletons,'' \emph{IEEE Trans. Neural Syst. Rehabil. Eng.}, vol.~25, no.~2, pp.~171--182, 2017.
+\bibitem{hu2016} X.~Hu and X.~Qu, ``Pre-impact fall detection,'' \emph{BioMed. Eng. OnLine}, vol.~15, art.~61, 2016.
+\bibitem{ahn2019} S.~Ahn, J.~Kim, B.~Koo, and Y.~Kim, ``Evaluation of inertial sensor-based pre-impact fall detection algorithms using public dataset,'' \emph{Sensors}, vol.~19, no.~4, art.~774, 2019.
+\bibitem{sundararajan2017} M.~Sundararajan, A.~Taly, and Q.~Yan, ``Axiomatic attribution for deep networks,'' in \emph{Proc. ICML}, 2017, pp.~3319--3328.
+\bibitem{adebayo2018} J.~Adebayo, J.~Gilmer, M.~Muelly, I.~Goodfellow, M.~Hardt, and B.~Kim, ``Sanity checks for saliency maps,'' in \emph{Proc. NeurIPS}, 2018, pp.~9505--9515.
+\bibitem{guo2017} C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{Proc. ICML}, 2017, pp.~1321--1330.
+\bibitem{vickers2006} A.~J. Vickers and E.~B. Elkin, ``Decision curve analysis: a novel method for evaluating prediction models,'' \emph{Med. Decis. Making}, vol.~26, no.~6, pp.~565--574, 2006.
+\bibitem{obermeyer2019} Z.~Obermeyer, B.~Powers, C.~Vogeli, and S.~Mullainathan, ``Dissecting racial bias in an algorithm used to manage the health of populations,'' \emph{Science}, vol.~366, no.~6464, pp.~447--453, 2019.
+\bibitem{rajkomar2018} A.~Rajkomar, M.~Hardt, M.~D. Howell, G.~Corrado, and M.~H. Chin, ``Ensuring fairness in machine learning to advance health equity,'' \emph{Ann. Intern. Med.}, vol.~169, no.~12, pp.~866--872, 2018.
+\bibitem{cfr890} U.S. Food and Drug Administration, ``21 CFR 890.3480 -- Powered lower extremity exoskeleton,'' Code of Federal Regulations. [Online]. Available: \url{https://www.law.cornell.edu/cfr/text/21/890.3480}
+\bibitem{rewalk} U.S. Food and Drug Administration, ``De Novo classification request for ReWalk (DEN130034),'' decision date Jun.~26, 2014, product code PHL.
+\bibitem{iec80601} \emph{Medical electrical equipment -- Part 2-78: Particular requirements for basic safety and essential performance of medical robots for rehabilitation, assessment, compensation or alleviation}, IEC 80601-2-78:2019, 2019.
+\bibitem{iso13482} \emph{Robots and robotic devices -- Safety requirements for personal care robots}, ISO 13482:2014, 2014.
+\bibitem{iso14971} \emph{Medical devices -- Application of risk management to medical devices}, ISO 14971:2019, 2019.
+\bibitem{iec62304} \emph{Medical device software -- Software life cycle processes}, IEC 62304:2006+A1:2015, 2015.
+\bibitem{fdapccp} U.S. Food and Drug Administration, ``Marketing submission recommendations for a predetermined change control plan for artificial intelligence-enabled device software functions,'' final guidance, Dec.~2024 (Fed. Reg. 89(233), Dec.~4, 2024).
+\bibitem{gmlp} U.S. FDA, Health Canada, and UK MHRA, ``Good machine learning practice for medical device development: guiding principles,'' Oct.~2021.
+\bibitem{hipaa} U.S. Department of Health and Human Services, ``Standards for privacy of individually identifiable health information (HIPAA Privacy Rule),'' 45 CFR Parts 160 and 164.
+\bibitem{ley1581} Congreso de Colombia, ``Ley Estatutaria 1581 de 2012, por la cual se dictan disposiciones generales para la protecci\'on de datos personales,'' Oct.~17, 2012.
+\bibitem{decreto4725} Ministerio de la Protecci\'on Social de Colombia, ``Decreto 4725 de 2005, r\'egimen de registros sanitarios, permiso de comercializaci\'on y vigilancia sanitaria de los dispositivos m\'edicos para uso humano,'' Dec.~26, 2005.
+\bibitem{euaiact} European Parliament and Council, ``Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (Artificial Intelligence Act),'' \emph{Off. J. Eur. Union}, Jul.~2024.
 \end{thebibliography}
 
 

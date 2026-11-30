@@ -1,0 +1,12 @@
+{
+  "name": "w1_lr_retrained",
+  "kind": "W1 Logistic Regression (retrained)",
+  "thr_f1": 0.9117775723470751,
+  "thr_sens90": 0.8896875438233143,
+  "val": {
+    "auroc": 0.9936113526920255,
+    "auprc": 0.6326201454831055
+  },
+  "train_time_s": 0.21099591255187988,
+  "n_train": 136246
+}

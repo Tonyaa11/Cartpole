@@ -1,0 +1,22 @@
+{
+  "name": "lstm_zeroshot",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 42,
+    "trained": false
+  },
+  "thr_f1": 0.03812881018739694,
+  "thr_sens90": 0.0003253979957662523,
+  "val": {
+    "auroc": 0.9569859275581907,
+    "auprc": 0.5608002216669187
+  },
+  "train_time_s": 0.0,
+  "n_train": 0,
+  "params": 0,
+  "thr_w2": 0.8924015760421753
+}
