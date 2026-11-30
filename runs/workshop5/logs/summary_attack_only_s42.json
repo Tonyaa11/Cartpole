@@ -1,0 +1,18 @@
+{
+  "run": "attack_only",
+  "seed": 42,
+  "best_epoch": 5,
+  "best_val": {
+    "score": 0.166,
+    "epoch": 5,
+    "fail_rate": 0.86,
+    "steps_to_failure": 100.0,
+    "detected_rate": 0.92,
+    "undetected_fail_rate": 0.08,
+    "alarm_lead_steps": 92.0
+  },
+  "train_time_s": 529.5610358715057,
+  "epochs": 100,
+  "q_scale": 0.07468795776367188,
+  "tau": 1.9360993385314942
+}

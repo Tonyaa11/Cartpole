@@ -1,0 +1,18 @@
+{
+  "run": "cwgan",
+  "seed": 42,
+  "best_epoch": 75,
+  "best_val": {
+    "score": 0.33,
+    "epoch": 75,
+    "fail_rate": 0.5,
+    "steps_to_failure": 134.0,
+    "detected_rate": 0.66,
+    "undetected_fail_rate": 0.28,
+    "alarm_lead_steps": 167.0
+  },
+  "train_time_s": 550.3212380409241,
+  "epochs": 100,
+  "q_scale": 0.07468795776367188,
+  "tau": 1.9360993385314942
+}

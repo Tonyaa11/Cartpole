@@ -1,0 +1,12 @@
+{
+  "name": "w1_rf_retrained",
+  "kind": "W1 Random Forest (retrained)",
+  "thr_f1": 0.7366666666666667,
+  "thr_sens90": 0.46,
+  "val": {
+    "auroc": 0.9968391358867741,
+    "auprc": 0.9066957664628199
+  },
+  "train_time_s": 114.10501170158386,
+  "n_train": 136246
+}

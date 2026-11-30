@@ -1,14 +1,14 @@
-W1 & Logistic Regression & supervised & 0.981 & 0.791 & 0.669 & 0.703 & 0.686 \\ \hline
-W1 & Random Forest & supervised & 0.994 & 0.923 & 0.812 & 0.852 & 0.832 \\ \hline
-W1 & Gradient Boosting & supervised & 0.996 & 0.935 & 0.834 & 0.886 & 0.860 \\ \hline
-W4 & AE & unsupervised (normal rows) & 0.838 & 0.383 & 0.354 & 0.417 & 0.383 \\ \hline
-W4 & VAE (recon) & unsupervised (normal rows) & 0.934 & 0.607 & 0.664 & 0.538 & 0.594 \\ \hline
-W4 & VAE (recon + KL) & unsupervised (normal rows) & 0.961 & 0.674 & 0.646 & 0.610 & 0.628 \\ \hline
-W4 & Denoising AE & unsupervised (normal rows) & 0.808 & 0.336 & 0.304 & 0.317 & 0.310 \\ \hline
-W2 & LSTM (W2) & supervised & 0.997 & 0.956 & 0.812 & 0.924 & 0.865 \\ \hline
-W5 & LSTM (W2), real data only & supervised (retrained, 3 seeds) & 0.996 & 0.950 & 0.792 & 0.917 & 0.849 \\ \hline
-W5 & LSTM (W2), real + vanilla GAN & real + synthetic (3 seeds) & 0.997 & 0.953 & 0.814 & 0.899 & 0.854 \\ \hline
-W5 & LSTM (W2), real + WGAN-GP & real + synthetic (3 seeds) & 0.990 & 0.909 & 0.770 & 0.841 & 0.804 \\ \hline
-W5 & LSTM (W2), real + cWGAN-GP & real + synthetic (3 seeds) & 0.996 & 0.953 & 0.767 & 0.934 & 0.842 \\ \hline
-W5 & LSTM (W2), real + cWGAN-GP danger & real + synthetic (3 seeds) & 0.995 & 0.934 & 0.777 & 0.890 & 0.827 \\ \hline
-W5 & LSTM (W2), WGAN-GP data only & synthetic only (1 seed) & 0.789 & 0.181 & 0.270 & 0.493 & 0.349 \\ \hline
+W1 & Logistic Regression & supervised & 0.981 & 0.791 & 0.703 & 0.686 \\
+W1 & Random Forest & supervised & 0.994 & 0.923 & 0.852 & 0.832 \\
+W1 & Gradient Boosting & supervised & 0.996 & 0.935 & 0.886 & 0.860 \\ \hline
+W2 & LSTM (W2) & supervised & 0.997 & 0.956 & 0.924 & 0.865 \\ \hline
+W4 & AE & unsupervised (normal rows) & 0.838 & 0.383 & 0.417 & 0.383 \\
+W4 & VAE (recon) & unsupervised (normal rows) & 0.934 & 0.607 & 0.538 & 0.594 \\
+W4 & VAE (recon + KL) & unsupervised (normal rows) & 0.961 & 0.674 & 0.610 & 0.628 \\
+W4 & Denoising AE & unsupervised (normal rows) & 0.808 & 0.336 & 0.317 & 0.310 \\ \hline
+W5 & LSTM (W2), real data only & supervised (retrained, 3 seeds) & 0.996 & 0.950 & 0.917 & 0.849 \\
+W5 & LSTM (W2), real + vanilla-GAN attacks & real + synthetic (3 seeds) & 0.996 & 0.954 & 0.918 & 0.859 \\
+W5 & LSTM (W2), real + WGAN-GP attacks & real + synthetic (3 seeds) & 0.996 & 0.943 & 0.906 & 0.863 \\
+W5 & LSTM (W2), real + cWGAN-GP attacks & real + synthetic (3 seeds) & 0.997 & 0.956 & 0.894 & 0.868 \\
+W5 & LSTM (W2), real + FGSM attacks & real + synthetic (3 seeds) & 0.996 & 0.956 & 0.916 & 0.864 \\
+\hline

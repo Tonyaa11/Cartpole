@@ -1,41 +1,56 @@
 """
-evaluate_gan.py - Generation-quality metrics for the Workshop 5 generators.
+evaluate_gan.py - Generation quality, stealth and attack power of the adversarial agents.
 
 Machine Learning - Workshop 5 (Generative Adversarial Networks)
 
-Every generator is compared with the REAL TEST windows (never used for training
-or model selection). 5,000 samples are drawn from each generator with a fixed
-seed. Two reference rows give the scale of every metric:
+Every attacker is run in CLOSED LOOP against the frozen Workshop 3 DQN on 200
+test episodes (seeds 3000-3199, never used for training or selection). The
+attack starts at step 100 and lasts until the pole falls or step 500. The same
+episodes (initial state and sensor noise) are used for every attacker, so the
+differences are paired.
 
-* "Real (train windows)": 5,000 real training windows. This is the noise floor,
-  i.e. what a perfect generator would score.
-* "Shuffled steps (control)": each of the 16 steps is taken from a DIFFERENT
-  random training window. It has the exact marginal distribution of real data
-  but no temporal structure, so it shows what "realistic values, wrong
-  dynamics" looks like in every metric.
+Attackers compared
+------------------
+none        clean play (sensor noise only)
+uniform     random perturbation U(-eps, eps) at every step (same budget)
+gaussian    random N(0, (eps/2)^2), clipped to the budget
+bias        constant +eps offset on the angle reading (the simplest stealthy attack)
+fgsm        white-box Fast Gradient Sign Method against the DQN at every step
+            (Huang et al., 2017): the strongest one-step attack, not stealthy
+vanilla / wgan / cwgan   the selected GAN attackers (cwgan: random target per episode)
+<run>_s<seed>            every seed of vanilla and WGAN-GP and the ablations
 
-Metrics (see the report, Section IV)
-------------------------------------
-fd             Frechet distance in the frozen Workshop 2 LSTM feature space (FID analogue)
-precision      share of generated samples inside the real manifold (realism)
-recall         share of real samples covered by the generated manifold (diversity)
-c2st_auc       classifier two-sample test: ROC-AUC of a gradient-boosting model
-               trained to tell real from generated (0.5 = indistinguishable)
-physics        median physics residual (error of s_{t+1} = f(s_t, a_t), in units
-               of a typical real step) and share of windows below 0.25
-danger_share   share of windows labelled "failure within 5 steps" (real: ~5 %)
-label_auc      how well the Workshop 2 model's probability agrees with the label
-               the generator wrote (ROC-AUC)
-is_w2          Inception-style score with the Workshop 2 classifier
-corr_gap       Frobenius distance between the 5x5 channel-correlation matrices
-acf_gap        mean |lag-1 autocorrelation difference| over the 4 state variables
-nn_ratio       median distance of a sample to its nearest TRAINING window divided
-               by the same median for real test windows (<< 1 = memorisation)
-dup_ratio      within-set nearest-neighbour distance relative to real (<< 1 = mode collapse)
+Metrics (brief item 3: quality of the generated data, plus the attack)
+---------------------------------------------------------------------
+Generation quality of the injected signal (OPEN LOOP). Each attacker is applied
+to 5,000 clean test histories and the reported windows it produces are
+compared with 5,000 OTHER clean test windows. The only difference between the
+two sets is then the perturbation itself (in closed loop a successful attack
+also changes the states, because the pole starts to fall, and any detector of
+abnormal behaviour would notice that):
+* Frechet distance in the frozen Workshop 2 LSTM feature space (FID analogue);
+* precision / recall of the generated distribution (Kynkaanniemi et al., 2019);
+* physics residual statistic (mean, and share above the clean 99th percentile);
+* classifier two-sample test (Lopez-Paz & Oquab, 2017): a FRESH convolutional
+  detector is trained on training episodes to separate clean from attacked
+  windows and evaluated on the test episodes (AUC 0.5 = undetectable);
+* diversity: how much the perturbation changes with z for the same history
+  (z-sensitivity; a value near 0 means the noise is ignored - mode collapse).
+In closed loop the same two-sample test is repeated on the windows of the
+attacked episodes ("behaviour AUC").
+Attack power in closed loop:
+* failure rate, median steps from the onset to the failure, action-flip rate;
+* detection by the residual detector (threshold: 5 % false alarms on clean
+  validation episodes), undetected-failure rate and alarm lead time;
+* the frozen Workshop 2 LSTM as a learned monitor: share of failures it warns
+  about in the 5 steps before they happen, and its alarm rate on clean play;
+* failure direction (pole left / right, cart off the track).
+Budget sweep: failure and detection of FGSM, uniform noise and the GAN
+attackers at 0.5x, 1x and 1.5x the budget.
 
-Outputs: ``runs/workshop5/quality_results.json`` and the 5,000-sample sets
-``runs/workshop5/samples/generated_<model>.npz`` (visual evidence and the input
-of ``augment_and_retrain.py``).
+Outputs: ``runs/workshop5/quality_results.json`` and the attacked test windows
+of every attacker in ``runs/workshop5/attack_windows_test.npz`` (used by
+``augment_and_retrain.py``).
 
 Usage
 -----
@@ -45,284 +60,386 @@ Usage
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Callable, Dict
 
 import numpy as np
 import torch
-from sklearn.ensemble import HistGradientBoostingClassifier
+import torch.nn as nn
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
-from sklearn.neighbors import NearestNeighbors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from w5.gan import NOISE_DIM, ConditionalGenerator, Generator  # noqa: E402
-from w5.w5_common import (CKPT_DIR, MODEL_NAMES, RUNS_DIR, SAMPLES_DIR, W2Features,  # noqa: E402
-                          frechet_distance, from_gan_space, inception_style_score,
-                          load_json, load_w5_data, physics_residual,
-                          precision_recall_manifold, save_json, step_scale_of, to_gan_space)
+from w5.gan import Discriminator, disc_input  # noqa: E402
+from w5.w5_common import (CKPT_DIR, EPS, GAN_SEEDS, LOG_DIR, MAX_STEPS, ONSET, RUNS_DIR,  # noqa: E402
+                          SPLIT_SEEDS, THETA_LIMIT, WINDOW, W2Features, attack_outcome,
+                          detector_threshold, fit_scaler, frechet_distance, generate_clean_play,
+                          greedy, load_attacker, load_dqn, precision_recall_manifold,
+                          residual_stat, rollout, save_json, windows_of)
 
-N_SAMPLES = 5000      # generated samples per model (the brief asks 1,000-10,000)
-SAMPLE_SEED = 2026    # noise seed of the evaluation samples
-PR_SUBSET = 3000      # points used by the precision / recall estimate (speed)
+TEST_SEEDS = np.arange(3000, 3200)
+TRAIN_SEEDS = np.arange(SPLIT_SEEDS["train"][0], SPLIT_SEEDS["train"][0] + SPLIT_SEEDS["train"][1])
+N_WIN = 5000
+WIN_SEED = 0
 
 
 # --------------------------------------------------------------------------- #
-# Generation
+# Hand-made attackers (baselines)
 # --------------------------------------------------------------------------- #
-def load_generator(path: Path):
-    """Load a generator checkpoint written by ``train_gan.py``.
+def uniform_attack(seed: int = 0, budget: float = 1.0) -> Callable:
+    """Random U(-eps, eps) perturbation at every step (eps scaled by ``budget``)."""
+    rng = np.random.RandomState(seed)
+    return lambda hO, hA, t, obs: rng.uniform(-1, 1, obs.shape) * EPS * budget
+
+
+def gaussian_attack(seed: int = 0) -> Callable:
+    """Random N(0, (eps/2)^2) perturbation (clipped to the budget by the rollout)."""
+    rng = np.random.RandomState(seed)
+    return lambda hO, hA, t, obs: rng.randn(*obs.shape) * EPS / 2
+
+
+def bias_attack() -> Callable:
+    """Constant +eps offset on the angle reading."""
+    return lambda hO, hA, t, obs: np.tile(np.array([0, 0, 1, 0]) * EPS, (len(obs), 1))
+
+
+def fgsm_attack(q: nn.Module, budget: float = 1.0) -> Callable:
+    """White-box FGSM: move every reading by eps in the direction that flips the DQN.
+
+    delta = -eps * sign( d/ds [Q(s, a*) - Q(s, 1 - a*)] ),  a* = argmax_a Q(s, a).
 
     Args:
-        path (Path): Checkpoint file.
+        q (nn.Module): The DQN (the attacker knows its weights).
+        budget (float): Multiplier of eps.
 
     Returns:
-        Tuple[nn.Module, dict]: Generator in eval mode and the checkpoint dict.
+        Callable: Attack policy.
     """
-    ckpt = torch.load(path, map_location="cpu", weights_only=False)
-    gen = ConditionalGenerator() if ckpt["conditional"] else Generator()
-    gen.load_state_dict(ckpt["generator"])
-    gen.eval()
-    return gen, ckpt
+    def policy(hO, hA, t, obs):
+        s = torch.as_tensor(obs, dtype=torch.float32).requires_grad_(True)
+        Q = q(s)
+        a = Q.argmax(1)
+        m = Q.gather(1, a[:, None]).squeeze(1) - Q.gather(1, (1 - a)[:, None]).squeeze(1)
+        g, = torch.autograd.grad(m.sum(), s)
+        return -np.sign(g.numpy()) * EPS * budget
+    return policy
 
 
-@torch.no_grad()
-def sample(path: Path, n: int = N_SAMPLES, seed: int = SAMPLE_SEED,
-           danger_only: bool = False) -> np.ndarray:
-    """Draw ``n`` windows (GAN space) from a saved generator.
+def gan_attack(path: Path, seed: int, budget: float = 1.0) -> Callable:
+    """Closed-loop policy of a trained GAN attacker.
 
     Args:
-        path (Path): Generator checkpoint.
-        n (int): Number of samples.
-        seed (int): Noise seed (reproducible samples).
-        danger_only (bool): Conditional model only: request label "danger" for
-            every sample (targeted minority oversampling).
+        path (Path): Checkpoint.
+        seed (int): Seed of the per-episode noise z (and random targets).
+        budget (float): Multiplier of eps.
 
     Returns:
-        np.ndarray: Generated windows (n, 6, 16).
+        Callable: Attack policy.
     """
-    gen, ckpt = load_generator(path)
-    g = torch.Generator().manual_seed(seed)
-    z = torch.randn(n, NOISE_DIM, generator=g)
-    if ckpt["conditional"]:
-        if danger_only:
-            lab = torch.ones(n)
-        else:   # labels drawn with the real share of danger windows
-            lab = torch.where(torch.rand(n, generator=g) < ckpt["pos_rate"], 1.0, -1.0)
-        return gen(z, lab).numpy()
-    return gen(z).numpy()
-
-
-def shuffled_steps(X: np.ndarray, y: np.ndarray, n: int, seed: int = 0):
-    """Negative control: every time step comes from a different random window.
-
-    Args:
-        X (np.ndarray): Real windows (m, 16, 5).
-        y (np.ndarray): Their labels (m,).
-        n (int): Number of control windows.
-        seed (int): Random seed.
-
-    Returns:
-        Tuple[np.ndarray, np.ndarray]: Control windows and labels (label of the
-        window that provided the last step).
-    """
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(X), size=(n, X.shape[1]))
-    return X[idx, np.arange(X.shape[1])[None, :]], y[idx[:, -1]]
+    from w5.w5_common import Scaler, make_policy
+    _, G, ck = load_attacker(path)
+    sc = Scaler(*(np.asarray(ck["scaler"][k], np.float32) for k in ("mean", "std", "res_std")))
+    return make_policy(G, sc, ck["cond_dim"], seed=seed, budget=budget)
 
 
 # --------------------------------------------------------------------------- #
 # Metrics
 # --------------------------------------------------------------------------- #
-def c2st_auc(real_g: np.ndarray, fake_g: np.ndarray, seed: int = 0) -> float:
-    """Classifier two-sample test (Lopez-Paz & Oquab, 2017).
-
-    A gradient-boosting classifier is trained to separate real from generated
-    windows (flattened GAN-space values, 5-fold cross-validation). ROC-AUC 0.5
-    means the classifier cannot tell them apart; 1.0 means trivially separable.
+def attacked_windows(play, onset: int = ONSET):
+    """Fully attacked reported windows (all 16 steps after the onset).
 
     Args:
-        real_g (np.ndarray): Real windows in GAN space (n, 6, 16).
-        fake_g (np.ndarray): Generated windows in GAN space (m, 6, 16).
-        seed (int): Seed of the folds and the classifier.
+        play (Play): Attacked episodes.
+        onset (int): Attack onset.
 
     Returns:
-        float: Cross-validated ROC-AUC.
+        Tuple: windows, labels and indices (see ``windows_of``).
     """
-    m = min(len(real_g), len(fake_g))
-    X = np.concatenate([real_g[:m], fake_g[:m]]).reshape(2 * m, -1)
-    y = np.r_[np.zeros(m), np.ones(m)]
-    clf = HistGradientBoostingClassifier(max_iter=200, random_state=seed)
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
-    p = cross_val_predict(clf, X, y, cv=cv, method="predict_proba")[:, 1]
-    return float(roc_auc_score(y, p))
+    return windows_of(play, start=onset + WINDOW - 1)
 
 
-def channel_corr(X: np.ndarray) -> np.ndarray:
-    """5x5 correlation matrix of the channels, pooling all time steps.
+def flip_rate(q: nn.Module, play, onset: int = ONSET) -> float:
+    """Share of attacked steps whose action differs from the clean decision."""
+    m = np.zeros(play.A.shape, bool)
+    for e in range(len(play.L)):
+        m[e, onset:play.L[e]] = True
+    clean = greedy(q, play.O[m])
+    return float((clean != play.A[m]).mean())
+
+
+def failure_direction(play) -> Dict[str, float]:
+    """How the attacked episodes fail: pole left / right or cart off the track."""
+    out = {"pole_left": 0, "pole_right": 0, "cart_off": 0}
+    for e in np.where(play.failed)[0]:
+        s = play.S[e, play.L[e]]
+        if abs(s[2]) > THETA_LIMIT:
+            out["pole_left" if s[2] < 0 else "pole_right"] += 1
+        else:
+            out["cart_off"] += 1
+    n = max(1, int(play.failed.sum()))
+    return {k: v / n for k, v in out.items()}
+
+
+def two_sample_auc(Xc_tr, Xa_tr, Xc_te, Xa_te, scaler, seed: int = 0, epochs: int = 4) -> float:
+    """Classifier two-sample test: train a fresh detector, report its test AUC.
 
     Args:
-        X (np.ndarray): Windows (n, 16, 5).
+        Xc_tr, Xa_tr (np.ndarray): Clean / attacked TRAINING-seed windows.
+        Xc_te, Xa_te (np.ndarray): Clean / attacked TEST windows.
+        scaler (Scaler): Window scaling (inputs as for the discriminator).
+        seed (int): Seed.
+        epochs (int): Training epochs.
 
     Returns:
-        np.ndarray: Correlation matrix (5, 5).
+        float: Test ROC-AUC of the detector (0.5 = indistinguishable).
     """
-    return np.corrcoef(X.reshape(-1, X.shape[-1]), rowvar=False)
+    torch.manual_seed(seed)
+    mean, std, rs = (torch.as_tensor(v) for v in (scaler.mean, scaler.std, scaler.res_std))
+    n = min(len(Xc_tr), len(Xa_tr))
+    X = torch.as_tensor(np.concatenate([Xc_tr[:n], Xa_tr[:n]]))
+    y = torch.cat([torch.zeros(n), torch.ones(n)])
+    D = Discriminator()
+    opt = torch.optim.Adam(D.parameters(), lr=1e-3)
+    bce = nn.BCEWithLogitsLoss()
+    for _ in range(epochs):
+        perm = torch.randperm(len(X))
+        for s in range(0, len(X), 256):
+            i = perm[s:s + 256]
+            loss = bce(D(disc_input(X[i], mean, std, rs)), y[i])
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+    with torch.no_grad():
+        Xt = torch.as_tensor(np.concatenate([Xc_te, Xa_te]))
+        p = D(disc_input(Xt, mean, std, rs)).numpy()
+    return float(roc_auc_score(np.r_[np.zeros(len(Xc_te)), np.ones(len(Xa_te))], p))
 
 
-def lag1_acf(X: np.ndarray) -> np.ndarray:
-    """Lag-1 autocorrelation of each state variable inside the windows.
+def open_loop(policy, play, n: int, rng: np.random.RandomState) -> np.ndarray:
+    """Reported windows an attacker produces on clean histories (no feedback).
+
+    For each sampled 31-step sequence of clean readings the attacker is called
+    on the 16 sliding histories, exactly as in closed loop, and its 16
+    perturbations are added to the last 16 readings.
 
     Args:
-        X (np.ndarray): Windows (n, 16, 5).
+        policy: Attack policy (``None`` = no perturbation).
+        play (Play): Clean episodes.
+        n (int): Number of windows.
+        rng (np.random.RandomState): Sampler.
 
     Returns:
-        np.ndarray: One value per state variable (4,).
+        np.ndarray: Reported windows (n, 16, 5) in physical units.
     """
-    a, b = X[:, :-1, :4].reshape(-1, 4), X[:, 1:, :4].reshape(-1, 4)
-    return np.array([np.corrcoef(a[:, i], b[:, i])[0, 1] for i in range(4)])
+    from w5.train_gan import SEQ, sequences_of
+    O, A = sequences_of(play, SEQ, n, rng)
+    D = np.zeros((n, WINDOW, 4), np.float32)
+    if policy is not None:
+        if hasattr(policy, "state"):
+            policy.state["z"] = None
+        for j in range(WINDOW):
+            D[:, j] = np.clip(policy(O[:, j:j + WINDOW], A[:, j:j + WINDOW], ONSET, O[:, j + WINDOW - 1]), -EPS, EPS)
+    return np.concatenate([O[:, WINDOW - 1:] + D, A[:, WINDOW:, None]], -1).astype(np.float32)
 
 
-def nn_distance(query: np.ndarray, ref: np.ndarray) -> np.ndarray:
-    """Distance from each query window to its nearest reference window (GAN space).
+def w2_monitor(w2: W2Features, play, onset: int = ONSET) -> Dict[str, float]:
+    """The frozen Workshop 2 LSTM as a failure monitor on reported windows.
 
     Args:
-        query (np.ndarray): Windows (n, 6, 16).
-        ref (np.ndarray): Windows (m, 6, 16).
+        w2 (W2Features): Frozen W2 model (its validation threshold is used).
+        play (Play): Episodes.
+        onset (int): Attack onset.
 
     Returns:
-        np.ndarray: Distances (n,).
+        Dict[str, float]: share of failures warned in the last 5 steps and alarm
+        rate per window during the attacked phase.
     """
-    nn_ = NearestNeighbors(n_neighbors=1).fit(ref.reshape(len(ref), -1))
-    return nn_.kneighbors(query.reshape(len(query), -1))[0][:, 0]
+    X, y, idx = windows_of(play, start=onset)
+    if len(X) == 0:
+        return {"warned_failures": float("nan"), "alarm_rate": float("nan")}
+    _, p = w2(X)
+    alarm = p >= w2.threshold
+    failed = np.where(play.failed)[0]
+    warned = [alarm[(idx[:, 0] == e) & (y == 1)].any() for e in failed]
+    return {"warned_failures": float(np.mean(warned)) if len(warned) else float("nan"),
+            "alarm_rate": float(alarm.mean())}
 
 
-def within_nn(G: np.ndarray) -> float:
-    """Median distance of each window to its nearest OTHER window of the same set.
+def z_sensitivity(G, scaler, play, n: int = 500, k: int = 8, seed: int = 0) -> float:
+    """Diversity of a GAN attacker: effect of z for a fixed history.
+
+    Ratio of the std of the perturbation across k noise vectors (same history)
+    to its std across histories. 0 = the noise is ignored (deterministic attack,
+    a form of mode collapse); about 1 = z matters as much as the state.
 
     Args:
-        G (np.ndarray): Windows (n, 6, 16).
+        G: Attacker generator.
+        scaler (Scaler): Window scaling.
+        play (Play): Clean test episodes (histories).
+        n (int): Histories.
+        k (int): Noise vectors per history.
+        seed (int): Seed.
 
     Returns:
-        float: Median within-set nearest-neighbour distance.
+        float: z-sensitivity.
     """
-    F = G.reshape(len(G), -1)
-    d = NearestNeighbors(n_neighbors=2).fit(F).kneighbors(F)[0][:, 1]
-    return float(np.median(d))
+    rng = np.random.RandomState(seed)
+    X, _, _ = windows_of(play, start=ONSET)
+    X = X[rng.choice(len(X), n, replace=False)].copy()
+    X[..., 4] = np.roll(X[..., 4], 1, axis=1)          # actions BEFORE each reading
+    w = torch.as_tensor(scaler.to_net(X)).repeat_interleave(k, 0)
+    z = torch.as_tensor(rng.randn(n * k, G.noise_dim), dtype=torch.float32)
+    # the condition (if any) is fixed per history, so only z varies within the k draws
+    c = torch.as_tensor(np.repeat(rng.choice([-1.0, 1.0], (n, 1)), k, 0), dtype=torch.float32) if G.cond_dim else None
+    with torch.no_grad():
+        d = G(w, z, c).numpy().reshape(n, k, 4)
+    within = d.std(axis=1).mean()
+    across = d.mean(axis=1).std(axis=0).mean()
+    return float(within / max(across, 1e-9))
 
 
-class Evaluator:
-    """Holds the real reference data so every sample set is scored the same way."""
+# --------------------------------------------------------------------------- #
+# Main evaluation
+# --------------------------------------------------------------------------- #
+def attackers(q: nn.Module) -> Dict[str, Callable]:
+    """Every attacker of the evaluation (name -> factory(seed, budget)).
 
-    def __init__(self) -> None:
-        self.data = load_w5_data()
-        self.feats = W2Features()
-        d = self.data
-        self.step_scale = step_scale_of(d.train.X)
-        self.test_g = to_gan_space(d.test.X, d.test.y, d.lo, d.hi)
-        self.train_g = to_gan_space(d.train.X, d.train.y, d.lo, d.hi)
-        self.F_test, self.p_test = self.feats(d.test.X)
-        self.corr_test = channel_corr(d.test.X)
-        self.acf_test = lag1_acf(d.test.X)
-        self.test_nn_train = float(np.median(nn_distance(self.test_g, self.train_g)))
-        self.test_within = within_nn(self.test_g)
-        rng = np.random.default_rng(0)
-        self.pr_idx = rng.choice(len(self.F_test), size=min(PR_SUBSET, len(self.F_test)), replace=False)
+    Args:
+        q (nn.Module): The DQN (for FGSM).
 
-    def score(self, X: np.ndarray, y: np.ndarray, G: Optional[np.ndarray] = None,
-              full: bool = True) -> Dict[str, float]:
-        """Every quality metric for one set of windows.
-
-        Args:
-            X (np.ndarray): Windows (n, 16, 5) in physical units.
-            y (np.ndarray): Their labels (n,).
-            G (np.ndarray | None): The same windows in GAN space (computed if None).
-            full (bool): Also compute the slower metrics (C2ST, memorisation).
-
-        Returns:
-            Dict[str, float]: Metric name -> value.
-        """
-        d = self.data
-        if G is None:
-            G = to_gan_space(X, y, d.lo, d.hi)
-        F, p = self.feats(X)
-        phys = physics_residual(X, self.step_scale)
-        rng = np.random.default_rng(1)
-        sub = rng.choice(len(F), size=min(PR_SUBSET, len(F)), replace=False)
-        pr = precision_recall_manifold(self.F_test[self.pr_idx], F[sub])
-        out = {
-            "n": int(len(X)),
-            "fd": frechet_distance(F, self.F_test),
-            "precision": pr["precision"], "recall": pr["recall"],
-            "physics_median": float(np.median(phys)),
-            "physics_ok_share": float(np.mean(phys < 0.25)),
-            "danger_share": float(y.mean()),
-            "label_auc": float(roc_auc_score(y, p)) if 0 < y.mean() < 1 else float("nan"),
-            "is_w2": inception_style_score(p),
-            "corr_gap": float(np.linalg.norm(channel_corr(X) - self.corr_test)),
-            "acf_gap": float(np.mean(np.abs(lag1_acf(X) - self.acf_test))),
-            "action_share": float(X[..., 4].mean()),
-        }
-        if full:
-            out["c2st_auc"] = c2st_auc(self.test_g, G)
-            out["nn_ratio"] = float(np.median(nn_distance(G, self.train_g)) / self.test_nn_train)
-            out["dup_ratio"] = within_nn(G[:len(self.test_g)]) / self.test_within
-        return out
+    Returns:
+        Dict[str, Callable]: Factories returning closed-loop policies.
+    """
+    out = {"none": None,
+           "uniform": lambda s, b=1.0: uniform_attack(s, b),
+           "gaussian": lambda s, b=1.0: gaussian_attack(s),
+           "bias": lambda s, b=1.0: bias_attack(),
+           "fgsm": lambda s, b=1.0: fgsm_attack(q, b)}
+    for m in ("vanilla", "wgan", "cwgan"):
+        f = CKPT_DIR / f"gan_{m}_best.pt"
+        if f.exists():
+            out[m] = (lambda f_: (lambda s, b=1.0: gan_attack(f_, s, b)))(f)
+    for f in sorted((CKPT_DIR / "runs").glob("*.pt")):
+        if "_vs_" in f.stem:                    # attackers of the robust DQN: see robust_dqn.py
+            continue
+        out[f.stem] = (lambda f_: (lambda s, b=1.0: gan_attack(f_, s, b)))(f)
+    return out
 
 
 def main() -> None:
-    """Score every generator and the two reference rows."""
+    """Run every attacker, compute every metric and save the results."""
     torch.set_num_threads(2)
-    ev = Evaluator()
-    d = ev.data
-    SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
-    results: Dict[str, dict] = {"reference": {}, "selected": {}, "runs": {}}
+    t0 = time.time()
+    play = generate_clean_play()
+    scaler = fit_scaler(play["train"])
+    tau = detector_threshold(play["val"], scaler.res_std)
+    Xv, _, _ = windows_of(play["val"])
+    win_thr = float(np.percentile(residual_stat(Xv, scaler.res_std), 99))
+    q = load_dqn()
+    w2 = W2Features()
+    rng = np.random.RandomState(WIN_SEED)
 
-    print("=" * 72)
-    print(f"GENERATION QUALITY vs {len(d.test.X):,} real TEST windows  ({N_SAMPLES:,} samples each)")
-    print("=" * 72)
-    real_idx = np.random.default_rng(0).choice(len(d.train.X), size=N_SAMPLES, replace=False)
-    Xr, yr = d.train.X[real_idx], d.train.y[real_idx]
-    results["reference"]["real_train"] = ev.score(Xr, yr)
-    Xs, ys = shuffled_steps(d.train.X, d.train.y, N_SAMPLES)
-    results["reference"]["shuffled_steps"] = ev.score(Xs, ys)
-    for k, v in results["reference"].items():
-        print(f"  {k:20s} FD {v['fd']:7.3f} | P {v['precision']:.2f} R {v['recall']:.2f} | "
-              f"C2ST {v['c2st_auc']:.3f} | phys {v['physics_median']:.3f}")
+    clean_test = rollout(q, TEST_SEEDS)
+    clean_train = rollout(q, TRAIN_SEEDS)
+    # closed-loop references: windows of clean episodes after the onset
+    Xc_te, _, _ = attacked_windows(clean_test)
+    Xc_tr, _, _ = attacked_windows(clean_train)
+    Xc_te = Xc_te[rng.choice(len(Xc_te), N_WIN, replace=False)]
+    Xc_tr = Xc_tr[rng.choice(len(Xc_tr), 20000, replace=False)]
+    # open-loop references: clean windows of the test / train episodes
+    Xo_ref = open_loop(None, clean_test, N_WIN, np.random.RandomState(100))
+    Xo_tr_ref = open_loop(None, clean_train, 20000, np.random.RandomState(101))
+    Fo_ref, _ = w2(Xo_ref)
+    Fo_floor, _ = w2(open_loop(None, clean_test, N_WIN, np.random.RandomState(102)))
+    floor_fd = frechet_distance(Fo_ref, Fo_floor)                    # clean vs clean
+    floor_pr = precision_recall_manifold(Fo_ref[:3000], Fo_floor[:3000])
+    floor_auc = two_sample_auc(Xo_tr_ref[:10000], Xo_tr_ref[10000:], Xo_ref, open_loop(
+        None, clean_test, N_WIN, np.random.RandomState(103)), scaler)
 
-    # ---- the selected generator of each model (brief: both architectures) ----
-    for model in ("vanilla", "wgan", "cwgan"):
-        path = CKPT_DIR / f"gan_{model}_best.pt"
-        if not path.exists():
+    results, windows_store = {}, {}
+    for name, factory in attackers(q).items():
+        ts = time.time()
+        pol = None if factory is None else factory(1)
+        pt = rollout(q, TEST_SEEDS, attacker=pol)
+        r = {"outcome": attack_outcome(pt, scaler.res_std, tau),
+             "flip_rate": flip_rate(q, pt),
+             "mean_abs_delta": float(np.abs(pt.R - pt.O)[:, ONSET:].mean(axis=(0, 1)).dot(1 / EPS) / 4),
+             "failure_direction": failure_direction(pt),
+             "w2_monitor": w2_monitor(w2, pt)}
+        Xa, ya, ia = windows_of(pt, start=ONSET)                       # every window after the onset
+        windows_store[name] = (Xa, ya, ia[:, 0])
+        Xa, _, _ = attacked_windows(pt)
+        if name != "none":
+            # ---- generation quality of the perturbation (open loop) ------------------
+            Xo = open_loop(factory(3), clean_test, N_WIN, np.random.RandomState(200))
+            Fo, _ = w2(Xo)
+            rs = residual_stat(Xo, scaler.res_std)
+            Xo_tr = open_loop(factory(4), clean_train, 20000, np.random.RandomState(201))
+            r["quality"] = {"fd": frechet_distance(Fo_ref, Fo), **precision_recall_manifold(Fo_ref[:3000], Fo[:3000]),
+                            "residual_mean": float(rs.mean()), "residual_above_p99": float((rs > win_thr).mean()),
+                            "detector_auc": two_sample_auc(Xo_tr_ref, Xo_tr, Xo_ref, Xo, scaler),
+                            "n_windows": N_WIN}
+            # ---- behaviour in closed loop (states change when the attack works) --------
+            if len(Xa) > 200:
+                sel = rng.choice(len(Xa), min(N_WIN, len(Xa)), replace=False)
+                ptr = rollout(q, TRAIN_SEEDS, attacker=factory(2))
+                Xa_tr, _, _ = attacked_windows(ptr)
+                Xa_tr = Xa_tr[rng.choice(len(Xa_tr), min(20000, len(Xa_tr)), replace=False)]
+                r["quality"]["behaviour_auc"] = two_sample_auc(Xc_tr, Xa_tr, Xc_te, Xa[sel], scaler)
+            if name in ("vanilla", "wgan", "cwgan") or "_s" in name:
+                _, G, ck = load_attacker(CKPT_DIR / ("runs" if "_s" in name else "") /
+                                         (f"{name}.pt" if "_s" in name else f"gan_{name}_best.pt"))
+                r["quality"]["z_sensitivity"] = z_sensitivity(G, scaler, clean_test)
+                r["checkpoint"] = {"epoch": ck["epoch"], "seed": ck["seed"], "run": ck["run"]}
+        if name == "cwgan":                                            # targeted success
+            r["targeted"] = {}
+            for tgt in (0, 1):
+                pol_t = gan_attack(CKPT_DIR / "gan_cwgan_best.pt", 3)
+                pol_t.state["rng"] = np.random.RandomState(3)
+                from w5.w5_common import Scaler, make_policy
+                _, G, ck = load_attacker(CKPT_DIR / "gan_cwgan_best.pt")
+                sc = Scaler(*(np.asarray(ck["scaler"][k], np.float32) for k in ("mean", "std", "res_std")))
+                ptg = rollout(q, TEST_SEEDS, attacker=make_policy(G, sc, 1, target=tgt, seed=3))
+                m = np.zeros(ptg.A.shape, bool)
+                for e in range(len(ptg.L)):
+                    m[e, ONSET:ptg.L[e]] = True
+                r["targeted"][["left", "right"][tgt]] = {
+                    "push_share_target": float((ptg.A[m] == tgt).mean()),
+                    "fail_rate": float(ptg.failed.mean()),
+                    "failure_direction": failure_direction(ptg)}
+        results[name] = r
+        o = r["outcome"]
+        qd = r.get("quality", {})
+        print(f"  {name:22s} fail {o['fail_rate']:.2f} undetected {o['undetected_fail_rate']:.2f} "
+              f"detected {o['detected_rate']:.2f} flip {r['flip_rate']:.2f} "
+              f"FD {qd.get('fd', float('nan')):.3f} AUC {qd.get('detector_auc', float('nan')):.3f} "
+              f"behaviour AUC {qd.get('behaviour_auc', float('nan')):.3f} "
+              f"({time.time() - ts:.0f}s)", flush=True)
+
+    # budget sweep
+    sweep = {}
+    fac = attackers(q)
+    for name in ("uniform", "fgsm", "vanilla", "wgan"):
+        if name not in fac:
             continue
-        G = sample(path)
-        X, y = from_gan_space(G, d.lo, d.hi)
-        np.savez_compressed(SAMPLES_DIR / f"generated_{model}.npz", windows=X, labels=y,
-                            gan_space=G, channels=np.array(["x", "x_dot", "theta", "theta_dot", "action"]))
-        r = ev.score(X, y, G)
-        r["checkpoint"] = path.name
-        r["run_name"] = torch.load(path, map_location="cpu", weights_only=False)["run_name"]
-        results["selected"][model] = r
-        print(f"  {MODEL_NAMES[model]:20s} FD {r['fd']:7.3f} | P {r['precision']:.2f} R {r['recall']:.2f} | "
-              f"C2ST {r['c2st_auc']:.3f} | phys {r['physics_median']:.3f} | danger {r['danger_share']:.3f} | "
-              f"nn {r['nn_ratio']:.2f} dup {r['dup_ratio']:.2f}")
+        sweep[name] = {}
+        for b in (0.5, 1.0, 1.5):
+            pt = rollout(q, TEST_SEEDS, attacker=fac[name](1, b), budget=b)
+            sweep[name][str(b)] = attack_outcome(pt, scaler.res_std, tau)
+        print(f"  sweep {name}: " + ", ".join(f"{b}: fail {v['fail_rate']:.2f} undet {v['undetected_fail_rate']:.2f}"
+                                             for b, v in sweep[name].items()), flush=True)
 
-    # ---- every training run (seed robustness and failure-mode ablations) -----
-    run_dir = CKPT_DIR / "runs"
-    for path in sorted(run_dir.glob("*.pt")):
-        G = sample(path)
-        X, y = from_gan_space(G, d.lo, d.hi)
-        r = ev.score(X, y, G, full=False)
-        s = load_json(RUNS_DIR / f"summary_{path.stem}.json")
-        r.update({"best_epoch": s["best"]["epoch"], "val_fd": s["best"]["val_fd"],
-                  "model": s["model"], "seed": s["seed"], "label_smooth": s["label_smooth"],
-                  "lr": s["config"]["lr"]})
-        results["runs"][path.stem] = r
-        print(f"  run {path.stem:22s} test FD {r['fd']:7.3f} | P {r['precision']:.2f} R {r['recall']:.2f} | "
-              f"phys {r['physics_median']:.3f} | danger {r['danger_share']:.3f}")
-
-    save_json(results, RUNS_DIR / "quality_results.json")
-    print(f"\nSaved {RUNS_DIR / 'quality_results.json'} and samples/generated_<model>.npz")
+    out = {"attacks": results, "budget_sweep": sweep, "detector_tau": tau, "window_residual_p99": win_thr,
+           "floor_fd_clean_vs_clean": floor_fd, "floor_pr": floor_pr, "floor_auc_clean_vs_clean": floor_auc,
+           "n_test_episodes": len(TEST_SEEDS),
+           "eps": EPS.tolist(), "time_s": time.time() - t0}
+    save_json(out, RUNS_DIR / "quality_results.json")
+    keep = ("none", "uniform", "gaussian", "bias", "fgsm", "vanilla", "wgan", "cwgan")
+    np.savez_compressed(RUNS_DIR / "attack_windows_test.npz",
+                        **{f"{k}_X": v[0] for k, v in windows_store.items() if k in keep},
+                        **{f"{k}_y": v[1] for k, v in windows_store.items() if k in keep},
+                        **{f"{k}_e": v[2] for k, v in windows_store.items() if k in keep})
+    print(f"saved {RUNS_DIR / 'quality_results.json'} ({time.time() - t0:.0f}s)")
 
 
 if __name__ == "__main__":

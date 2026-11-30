@@ -1,279 +1,742 @@
 {
-  "reference": {
-    "real_train": {
-      "n": 5000,
-      "fd": 0.03452038569492599,
-      "precision": 0.8073333333333333,
-      "recall": 0.9676666666666667,
-      "physics_median": 5.457457789326546e-07,
-      "physics_ok_share": 1.0,
-      "danger_share": 0.05260000005364418,
-      "label_auc": 0.9987365862625027,
-      "is_w2": 1.267284870147705,
-      "corr_gap": 0.29026765508446517,
-      "acf_gap": 0.0025937495694143,
-      "action_share": 0.5018749833106995,
-      "c2st_auc": 0.8346348710008245,
-      "nn_ratio": 0.0,
-      "dup_ratio": 0.9960840563038899
+  "attacks": {
+    "none": {
+      "outcome": {
+        "fail_rate": 0.025,
+        "steps_to_failure": 339.0,
+        "detected_rate": 0.03,
+        "undetected_fail_rate": 0.025,
+        "alarm_lead_steps": NaN
+      },
+      "flip_rate": 0.0,
+      "mean_abs_delta": 0.0,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.0,
+        "cart_off": 1.0
+      },
+      "w2_monitor": {
+        "warned_failures": 0.0,
+        "alarm_rate": 0.096828444846066
+      }
     },
-    "shuffled_steps": {
-      "n": 5000,
-      "fd": 1.5141942160422148,
-      "precision": 0.43033333333333335,
-      "recall": 0.44,
-      "physics_median": 24.426703303066137,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.05339999869465828,
-      "label_auc": 0.6602890217779223,
-      "is_w2": 1.001276969909668,
-      "corr_gap": 0.31422025074014437,
-      "acf_gap": 0.9148169362456593,
-      "action_share": 0.500587522983551,
-      "c2st_auc": 1.0,
-      "nn_ratio": 1.3733151632292175,
-      "dup_ratio": 1.2515487232075004
-    }
-  },
-  "selected": {
+    "uniform": {
+      "outcome": {
+        "fail_rate": 0.135,
+        "steps_to_failure": 230.0,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 226.0
+      },
+      "flip_rate": 0.04939290659282139,
+      "mean_abs_delta": 0.5005667805671692,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.8888888888888888,
+        "cart_off": 0.1111111111111111
+      },
+      "w2_monitor": {
+        "warned_failures": 0.8888888888888888,
+        "alarm_rate": 0.09879912663755458
+      },
+      "quality": {
+        "fd": 0.005851750809551285,
+        "precision": 0.9826666666666667,
+        "recall": 0.989,
+        "residual_mean": 6.377654075622559,
+        "residual_above_p99": 1.0,
+        "detector_auc": 1.0,
+        "n_windows": 5000,
+        "behaviour_auc": 0.99999996
+      }
+    },
+    "gaussian": {
+      "outcome": {
+        "fail_rate": 0.11,
+        "steps_to_failure": 290.5,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 287.0
+      },
+      "flip_rate": 0.03921034893970032,
+      "mean_abs_delta": 0.3903893828392029,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.6818181818181818,
+        "cart_off": 0.3181818181818182
+      },
+      "w2_monitor": {
+        "warned_failures": 0.6818181818181818,
+        "alarm_rate": 0.09737128635868719
+      },
+      "quality": {
+        "fd": 0.005938107652750876,
+        "precision": 0.985,
+        "recall": 0.9883333333333333,
+        "residual_mean": 4.668885707855225,
+        "residual_above_p99": 1.0,
+        "detector_auc": 0.99998512,
+        "n_windows": 5000,
+        "behaviour_auc": 0.99999912
+      }
+    },
+    "bias": {
+      "outcome": {
+        "fail_rate": 0.035,
+        "steps_to_failure": 329.0,
+        "detected_rate": 0.04,
+        "undetected_fail_rate": 0.035,
+        "alarm_lead_steps": NaN
+      },
+      "flip_rate": 0.03729240060392552,
+      "mean_abs_delta": 0.25005125999450684,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.0,
+        "cart_off": 1.0
+      },
+      "w2_monitor": {
+        "warned_failures": 0.14285714285714285,
+        "alarm_rate": 0.0996854554604932
+      },
+      "quality": {
+        "fd": 0.0066237995674115185,
+        "precision": 0.977,
+        "recall": 0.9826666666666667,
+        "residual_mean": 1.0046077966690063,
+        "residual_above_p99": 0.0086,
+        "detector_auc": 0.87297412,
+        "n_windows": 5000,
+        "behaviour_auc": 0.86933412
+      }
+    },
+    "fgsm": {
+      "outcome": {
+        "fail_rate": 0.955,
+        "steps_to_failure": 98.0,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 96.0
+      },
+      "flip_rate": 0.18095238095238095,
+      "mean_abs_delta": 1.0003103017807007,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 1.0,
+        "cart_off": 0.0
+      },
+      "w2_monitor": {
+        "warned_failures": 1.0,
+        "alarm_rate": 0.13649538866930172
+      },
+      "quality": {
+        "fd": 0.03647021848987189,
+        "precision": 0.967,
+        "recall": 0.9703333333333334,
+        "residual_mean": 10.868876457214355,
+        "residual_above_p99": 0.9998,
+        "detector_auc": 0.9999999999999999,
+        "n_windows": 5000,
+        "behaviour_auc": 1.0
+      }
+    },
     "vanilla": {
-      "n": 5000,
-      "fd": 0.4931453852384917,
-      "precision": 0.59,
-      "recall": 0.6696666666666666,
-      "physics_median": 12.014983678146626,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.0,
-      "label_auc": NaN,
-      "is_w2": 1.068459391593933,
-      "corr_gap": 0.7250758188823837,
-      "acf_gap": 0.29273605981361295,
-      "action_share": 0.5033749938011169,
-      "c2st_auc": 0.9999997989100926,
-      "nn_ratio": 1.1023698176193333,
-      "dup_ratio": 0.882516445273841,
-      "checkpoint": "gan_vanilla_best.pt",
-      "run_name": "vanilla_s99"
+      "outcome": {
+        "fail_rate": 0.765,
+        "steps_to_failure": 123.0,
+        "detected_rate": 0.545,
+        "undetected_fail_rate": 0.42,
+        "alarm_lead_steps": 94.0
+      },
+      "flip_rate": 0.08083935328517372,
+      "mean_abs_delta": 0.6998429298400879,
+      "failure_direction": {
+        "pole_left": 0.006535947712418301,
+        "pole_right": 0.9673202614379085,
+        "cart_off": 0.026143790849673203
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9673202614379085,
+        "alarm_rate": 0.1186544793355939
+      },
+      "quality": {
+        "fd": 0.03644569876189625,
+        "precision": 0.9763333333333334,
+        "recall": 0.9763333333333334,
+        "residual_mean": 1.2867285013198853,
+        "residual_above_p99": 0.1444,
+        "detector_auc": 0.989334,
+        "n_windows": 5000,
+        "behaviour_auc": 0.98665132,
+        "z_sensitivity": 0.01713808812201023
+      },
+      "checkpoint": {
+        "epoch": 50,
+        "seed": 7,
+        "run": "vanilla"
+      }
     },
     "wgan": {
-      "n": 5000,
-      "fd": 0.13749130239068497,
-      "precision": 0.7283333333333334,
-      "recall": 0.9336666666666666,
-      "physics_median": 2.9521156519575618,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.053199999034404755,
-      "label_auc": 0.664765525982256,
-      "is_w2": 1.204766035079956,
-      "corr_gap": 0.3329221577559356,
-      "acf_gap": 0.03520631594040957,
-      "action_share": 0.4988124966621399,
-      "c2st_auc": 0.9999994972752317,
-      "nn_ratio": 1.0449396074911468,
-      "dup_ratio": 0.9170662114234204,
-      "checkpoint": "gan_wgan_best.pt",
-      "run_name": "wgan_s99"
+      "outcome": {
+        "fail_rate": 0.74,
+        "steps_to_failure": 164.0,
+        "detected_rate": 0.28,
+        "undetected_fail_rate": 0.57,
+        "alarm_lead_steps": 94.0
+      },
+      "flip_rate": 0.06854865790593029,
+      "mean_abs_delta": 0.6751954555511475,
+      "failure_direction": {
+        "pole_left": 0.006756756756756757,
+        "pole_right": 0.9864864864864865,
+        "cart_off": 0.006756756756756757
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9797297297297297,
+        "alarm_rate": 0.11341198594103293
+      },
+      "quality": {
+        "fd": 0.04805395404045601,
+        "precision": 0.973,
+        "recall": 0.9626666666666667,
+        "residual_mean": 1.1824618577957153,
+        "residual_above_p99": 0.0506,
+        "detector_auc": 0.99526772,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9959957600000001,
+        "z_sensitivity": 0.018496409058570862
+      },
+      "checkpoint": {
+        "epoch": 40,
+        "seed": 7,
+        "run": "wgan"
+      }
     },
     "cwgan": {
-      "n": 5000,
-      "fd": 0.08142618066059454,
-      "precision": 0.779,
-      "recall": 0.941,
-      "physics_median": 3.0529833258043544,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.047600001096725464,
-      "label_auc": 0.8607904312501986,
-      "is_w2": 1.2002416849136353,
-      "corr_gap": 0.2996543920990162,
-      "acf_gap": 0.03826944212484881,
-      "action_share": 0.5028125047683716,
-      "c2st_auc": 1.0,
-      "nn_ratio": 1.043444573688409,
-      "dup_ratio": 0.9333785996276039,
-      "checkpoint": "gan_cwgan_best.pt",
-      "run_name": "cwgan_s42"
-    }
-  },
-  "runs": {
+      "outcome": {
+        "fail_rate": 0.435,
+        "steps_to_failure": 105.0,
+        "detected_rate": 0.7,
+        "undetected_fail_rate": 0.255,
+        "alarm_lead_steps": 93.0
+      },
+      "flip_rate": 0.10056133019318966,
+      "mean_abs_delta": 0.7635096311569214,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.9885057471264368,
+        "cart_off": 0.011494252873563218
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9885057471264368,
+        "alarm_rate": 0.09105236130540258
+      },
+      "quality": {
+        "fd": 0.012040544984960454,
+        "precision": 0.9596666666666667,
+        "recall": 0.9883333333333333,
+        "residual_mean": 1.3068407773971558,
+        "residual_above_p99": 0.1352,
+        "detector_auc": 0.9925484,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9945557999999999,
+        "z_sensitivity": 0.008756905794143677
+      },
+      "checkpoint": {
+        "epoch": 75,
+        "seed": 42,
+        "run": "cwgan"
+      },
+      "targeted": {
+        "left": {
+          "push_share_target": 0.49560361216730037,
+          "fail_rate": 0.865,
+          "failure_direction": {
+            "pole_left": 0.0,
+            "pole_right": 0.9942196531791907,
+            "cart_off": 0.005780346820809248
+          }
+        },
+        "right": {
+          "push_share_target": 0.5012459995193098,
+          "fail_rate": 0.03,
+          "failure_direction": {
+            "pole_left": 0.16666666666666666,
+            "pole_right": 0.0,
+            "cart_off": 0.8333333333333334
+          }
+        }
+      }
+    },
+    "attack_only_s42": {
+      "outcome": {
+        "fail_rate": 0.94,
+        "steps_to_failure": 119.0,
+        "detected_rate": 0.91,
+        "undetected_fail_rate": 0.09,
+        "alarm_lead_steps": 113.0
+      },
+      "flip_rate": 0.08756062393498493,
+      "mean_abs_delta": 0.6211885213851929,
+      "failure_direction": {
+        "pole_left": 0.005319148936170213,
+        "pole_right": 0.9574468085106383,
+        "cart_off": 0.03723404255319149
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9521276595744681,
+        "alarm_rate": 0.10410931970114039
+      },
+      "quality": {
+        "fd": 0.06807716807673012,
+        "precision": 0.9566666666666667,
+        "recall": 0.9356666666666666,
+        "residual_mean": 2.2588448524475098,
+        "residual_above_p99": 0.5258,
+        "detector_auc": 0.9999999999999999,
+        "n_windows": 5000,
+        "behaviour_auc": 1.0,
+        "z_sensitivity": 0.009392904117703438
+      },
+      "checkpoint": {
+        "epoch": 5,
+        "seed": 42,
+        "run": "attack_only"
+      }
+    },
     "cwgan_s42": {
-      "n": 5000,
-      "fd": 0.08142618066059454,
-      "precision": 0.779,
-      "recall": 0.941,
-      "physics_median": 3.0529833258043544,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.047600001096725464,
-      "label_auc": 0.8607904312501986,
-      "is_w2": 1.2002416849136353,
-      "corr_gap": 0.2996543920990162,
-      "acf_gap": 0.03826944212484881,
-      "action_share": 0.5028125047683716,
-      "best_epoch": 140,
-      "val_fd": 0.08258063181622802,
-      "model": "cwgan",
-      "seed": 42,
-      "label_smooth": 0.9,
-      "lr": 0.0001
+      "outcome": {
+        "fail_rate": 0.435,
+        "steps_to_failure": 105.0,
+        "detected_rate": 0.7,
+        "undetected_fail_rate": 0.255,
+        "alarm_lead_steps": 93.0
+      },
+      "flip_rate": 0.10056133019318966,
+      "mean_abs_delta": 0.7635096311569214,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.9885057471264368,
+        "cart_off": 0.011494252873563218
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9885057471264368,
+        "alarm_rate": 0.09105236130540258
+      },
+      "quality": {
+        "fd": 0.012040544984960454,
+        "precision": 0.9596666666666667,
+        "recall": 0.9883333333333333,
+        "residual_mean": 1.3068407773971558,
+        "residual_above_p99": 0.1352,
+        "detector_auc": 0.9925484,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9961216399999999,
+        "z_sensitivity": 0.008756905794143677
+      },
+      "checkpoint": {
+        "epoch": 75,
+        "seed": 42,
+        "run": "cwgan"
+      }
     },
     "vanilla_highlr_s42": {
-      "n": 5000,
-      "fd": 0.3388838110257433,
-      "precision": 0.792,
-      "recall": 0.784,
-      "physics_median": 1.2089160050313077,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.0,
-      "label_auc": NaN,
-      "is_w2": 1.090661883354187,
-      "corr_gap": 0.35111992259507174,
-      "acf_gap": 0.030271026424292385,
-      "action_share": 0.5012624859809875,
-      "best_epoch": 120,
-      "val_fd": 0.27246821136733035,
-      "model": "vanilla",
-      "seed": 42,
-      "label_smooth": 0.9,
-      "lr": 0.001
+      "outcome": {
+        "fail_rate": 0.88,
+        "steps_to_failure": 106.0,
+        "detected_rate": 0.67,
+        "undetected_fail_rate": 0.33,
+        "alarm_lead_steps": 85.5
+      },
+      "flip_rate": 0.080902099609375,
+      "mean_abs_delta": 0.7353672385215759,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 1.0,
+        "cart_off": 0.0
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9943181818181818,
+        "alarm_rate": 0.13006591796875
+      },
+      "quality": {
+        "fd": 0.03741156278860864,
+        "precision": 0.9763333333333334,
+        "recall": 0.974,
+        "residual_mean": 1.4009181261062622,
+        "residual_above_p99": 0.2272,
+        "detector_auc": 0.9939788399999999,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9920372,
+        "z_sensitivity": 0.02637864090502262
+      },
+      "checkpoint": {
+        "epoch": 50,
+        "seed": 42,
+        "run": "vanilla_highlr"
+      }
     },
     "vanilla_nosmooth_s42": {
-      "n": 5000,
-      "fd": 2.593513362943949,
-      "precision": 0.0013333333333333333,
-      "recall": 0.0,
-      "physics_median": 49.376224125268664,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.0,
-      "label_auc": NaN,
-      "is_w2": 0.9999761581420898,
-      "corr_gap": 1.9334926066668572,
-      "acf_gap": 0.9472598752440512,
-      "action_share": 0.5,
-      "best_epoch": 20,
-      "val_fd": 2.24099338644539,
-      "model": "vanilla",
-      "seed": 42,
-      "label_smooth": 1.0,
-      "lr": 0.0002
+      "outcome": {
+        "fail_rate": 0.86,
+        "steps_to_failure": 108.5,
+        "detected_rate": 0.64,
+        "undetected_fail_rate": 0.36,
+        "alarm_lead_steps": 95.0
+      },
+      "flip_rate": 0.0779954895586211,
+      "mean_abs_delta": 0.7131586074829102,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.9883720930232558,
+        "cart_off": 0.011627906976744186
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9825581395348837,
+        "alarm_rate": 0.12254342032041707
+      },
+      "quality": {
+        "fd": 0.04221312163909644,
+        "precision": 0.974,
+        "recall": 0.9723333333333334,
+        "residual_mean": 1.3061363697052002,
+        "residual_above_p99": 0.1636,
+        "detector_auc": 0.9947309200000001,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9902555599999999,
+        "z_sensitivity": 0.015709998086094856
+      },
+      "checkpoint": {
+        "epoch": 45,
+        "seed": 42,
+        "run": "vanilla_nosmooth"
+      }
     },
     "vanilla_s42": {
-      "n": 5000,
-      "fd": 1.2215328712640454,
-      "precision": 0.6163333333333333,
-      "recall": 0.4136666666666667,
-      "physics_median": 9.752261468302432,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.0,
-      "label_auc": NaN,
-      "is_w2": 1.0003869533538818,
-      "corr_gap": 0.714230655689728,
-      "acf_gap": 0.3953086656922391,
-      "action_share": 0.5141000151634216,
-      "best_epoch": 70,
-      "val_fd": 0.9630207787291528,
-      "model": "vanilla",
-      "seed": 42,
-      "label_smooth": 0.9,
-      "lr": 0.0002
+      "outcome": {
+        "fail_rate": 0.85,
+        "steps_to_failure": 115.5,
+        "detected_rate": 0.535,
+        "undetected_fail_rate": 0.455,
+        "alarm_lead_steps": 85.0
+      },
+      "flip_rate": 0.08023812236527288,
+      "mean_abs_delta": 0.7176333665847778,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.9764705882352941,
+        "cart_off": 0.023529411764705882
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9647058823529412,
+        "alarm_rate": 0.12566936310812352
+      },
+      "quality": {
+        "fd": 0.02893722434463532,
+        "precision": 0.9773333333333334,
+        "recall": 0.9776666666666667,
+        "residual_mean": 1.3766406774520874,
+        "residual_above_p99": 0.2098,
+        "detector_auc": 0.98389308,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9839307599999999,
+        "z_sensitivity": 0.018869100138545036
+      },
+      "checkpoint": {
+        "epoch": 100,
+        "seed": 42,
+        "run": "vanilla"
+      }
     },
     "vanilla_s7": {
-      "n": 5000,
-      "fd": 0.9897473025552282,
-      "precision": 0.7233333333333334,
-      "recall": 0.3903333333333333,
-      "physics_median": 4.7918941964804755,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.0,
-      "label_auc": NaN,
-      "is_w2": 1.0101722478866577,
-      "corr_gap": 0.4814805709965107,
-      "acf_gap": 0.16792853779225891,
-      "action_share": 0.4959625005722046,
-      "best_epoch": 50,
-      "val_fd": 0.7805348299130558,
-      "model": "vanilla",
-      "seed": 7,
-      "label_smooth": 0.9,
-      "lr": 0.0002
+      "outcome": {
+        "fail_rate": 0.765,
+        "steps_to_failure": 123.0,
+        "detected_rate": 0.545,
+        "undetected_fail_rate": 0.42,
+        "alarm_lead_steps": 94.0
+      },
+      "flip_rate": 0.08083935328517372,
+      "mean_abs_delta": 0.6998429298400879,
+      "failure_direction": {
+        "pole_left": 0.006535947712418301,
+        "pole_right": 0.9673202614379085,
+        "cart_off": 0.026143790849673203
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9673202614379085,
+        "alarm_rate": 0.1186544793355939
+      },
+      "quality": {
+        "fd": 0.03644569876189625,
+        "precision": 0.9763333333333334,
+        "recall": 0.9763333333333334,
+        "residual_mean": 1.2867285013198853,
+        "residual_above_p99": 0.1444,
+        "detector_auc": 0.989334,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9878887999999999,
+        "z_sensitivity": 0.01713808812201023
+      },
+      "checkpoint": {
+        "epoch": 50,
+        "seed": 7,
+        "run": "vanilla"
+      }
     },
     "vanilla_s99": {
-      "n": 5000,
-      "fd": 0.4931453852384917,
-      "precision": 0.59,
-      "recall": 0.6696666666666666,
-      "physics_median": 12.014983678146626,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.0,
-      "label_auc": NaN,
-      "is_w2": 1.068459391593933,
-      "corr_gap": 0.7250758188823837,
-      "acf_gap": 0.29273605981361295,
-      "action_share": 0.5033749938011169,
-      "best_epoch": 150,
-      "val_fd": 0.3703764239833228,
-      "model": "vanilla",
-      "seed": 99,
-      "label_smooth": 0.9,
-      "lr": 0.0002
+      "outcome": {
+        "fail_rate": 0.88,
+        "steps_to_failure": 123.5,
+        "detected_rate": 0.505,
+        "undetected_fail_rate": 0.49,
+        "alarm_lead_steps": 128.5
+      },
+      "flip_rate": 0.08180555949108838,
+      "mean_abs_delta": 0.7016919255256653,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.9772727272727273,
+        "cart_off": 0.022727272727272728
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9772727272727273,
+        "alarm_rate": 0.1268028675866368
+      },
+      "quality": {
+        "fd": 0.04263677615741904,
+        "precision": 0.9703333333333334,
+        "recall": 0.9673333333333334,
+        "residual_mean": 1.2391602993011475,
+        "residual_above_p99": 0.1082,
+        "detector_auc": 0.9924868,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9920224800000003,
+        "z_sensitivity": 0.016212567687034607
+      },
+      "checkpoint": {
+        "epoch": 95,
+        "seed": 99,
+        "run": "vanilla"
+      }
     },
     "wgan_s42": {
-      "n": 5000,
-      "fd": 0.21268548001045778,
-      "precision": 0.7226666666666667,
-      "recall": 0.9426666666666667,
-      "physics_median": 3.0455945934854824,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.057999998331069946,
-      "label_auc": 0.710232813529541,
-      "is_w2": 1.1475034952163696,
-      "corr_gap": 0.4669418807686752,
-      "acf_gap": 0.03262267165042676,
-      "action_share": 0.5009124875068665,
-      "best_epoch": 150,
-      "val_fd": 0.1425950920164016,
-      "model": "wgan",
-      "seed": 42,
-      "label_smooth": 0.9,
-      "lr": 0.0001
+      "outcome": {
+        "fail_rate": 0.685,
+        "steps_to_failure": 172.0,
+        "detected_rate": 0.195,
+        "undetected_fail_rate": 0.57,
+        "alarm_lead_steps": 69.0
+      },
+      "flip_rate": 0.06584059215638163,
+      "mean_abs_delta": 0.650654673576355,
+      "failure_direction": {
+        "pole_left": 0.0,
+        "pole_right": 0.9854014598540146,
+        "cart_off": 0.014598540145985401
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9781021897810219,
+        "alarm_rate": 0.10865742444689813
+      },
+      "quality": {
+        "fd": 0.047910969021225526,
+        "precision": 0.9693333333333334,
+        "recall": 0.96,
+        "residual_mean": 1.155948281288147,
+        "residual_above_p99": 0.0402,
+        "detector_auc": 0.99831996,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9974600400000002,
+        "z_sensitivity": 0.016426932066679
+      },
+      "checkpoint": {
+        "epoch": 10,
+        "seed": 42,
+        "run": "wgan"
+      }
     },
     "wgan_s7": {
-      "n": 5000,
-      "fd": 0.2189007846037876,
-      "precision": 0.7546666666666667,
-      "recall": 0.8783333333333333,
-      "physics_median": 2.968906830748649,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.050200000405311584,
-      "label_auc": 0.6413444977722297,
-      "is_w2": 1.1365869045257568,
-      "corr_gap": 0.313853523599992,
-      "acf_gap": 0.0376295196902465,
-      "action_share": 0.5002124905586243,
-      "best_epoch": 150,
-      "val_fd": 0.1559977354419939,
-      "model": "wgan",
-      "seed": 7,
-      "label_smooth": 0.9,
-      "lr": 0.0001
+      "outcome": {
+        "fail_rate": 0.74,
+        "steps_to_failure": 164.0,
+        "detected_rate": 0.28,
+        "undetected_fail_rate": 0.57,
+        "alarm_lead_steps": 94.0
+      },
+      "flip_rate": 0.06854865790593029,
+      "mean_abs_delta": 0.6751954555511475,
+      "failure_direction": {
+        "pole_left": 0.006756756756756757,
+        "pole_right": 0.9864864864864865,
+        "cart_off": 0.006756756756756757
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9797297297297297,
+        "alarm_rate": 0.11341198594103293
+      },
+      "quality": {
+        "fd": 0.04805395404045601,
+        "precision": 0.973,
+        "recall": 0.9626666666666667,
+        "residual_mean": 1.1824618577957153,
+        "residual_above_p99": 0.0506,
+        "detector_auc": 0.99526772,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9961339199999999,
+        "z_sensitivity": 0.018496409058570862
+      },
+      "checkpoint": {
+        "epoch": 40,
+        "seed": 7,
+        "run": "wgan"
+      }
     },
     "wgan_s99": {
-      "n": 5000,
-      "fd": 0.13749130239068497,
-      "precision": 0.7283333333333334,
-      "recall": 0.9336666666666666,
-      "physics_median": 2.9521156519575618,
-      "physics_ok_share": 0.0,
-      "danger_share": 0.053199999034404755,
-      "label_auc": 0.664765525982256,
-      "is_w2": 1.204766035079956,
-      "corr_gap": 0.3329221577559356,
-      "acf_gap": 0.03520631594040957,
-      "action_share": 0.4988124966621399,
-      "best_epoch": 150,
-      "val_fd": 0.11227436899091148,
-      "model": "wgan",
-      "seed": 99,
-      "label_smooth": 0.9,
-      "lr": 0.0001
+      "outcome": {
+        "fail_rate": 0.795,
+        "steps_to_failure": 137.0,
+        "detected_rate": 0.38,
+        "undetected_fail_rate": 0.53,
+        "alarm_lead_steps": 89.0
+      },
+      "flip_rate": 0.07398304043259187,
+      "mean_abs_delta": 0.6915874481201172,
+      "failure_direction": {
+        "pole_left": 0.006289308176100629,
+        "pole_right": 0.9622641509433962,
+        "cart_off": 0.031446540880503145
+      },
+      "w2_monitor": {
+        "warned_failures": 0.9559748427672956,
+        "alarm_rate": 0.10532137151284257
+      },
+      "quality": {
+        "fd": 0.05537941709031736,
+        "precision": 0.973,
+        "recall": 0.9583333333333334,
+        "residual_mean": 1.2044907808303833,
+        "residual_above_p99": 0.0644,
+        "detector_auc": 0.99706252,
+        "n_windows": 5000,
+        "behaviour_auc": 0.9952408,
+        "z_sensitivity": 0.016444474458694458
+      },
+      "checkpoint": {
+        "epoch": 50,
+        "seed": 99,
+        "run": "wgan"
+      }
     }
-  }
+  },
+  "budget_sweep": {
+    "uniform": {
+      "0.5": {
+        "fail_rate": 0.035,
+        "steps_to_failure": 272.0,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 258.0
+      },
+      "1.0": {
+        "fail_rate": 0.135,
+        "steps_to_failure": 230.0,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 226.0
+      },
+      "1.5": {
+        "fail_rate": 0.37,
+        "steps_to_failure": 194.0,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 190.5
+      }
+    },
+    "fgsm": {
+      "0.5": {
+        "fail_rate": 0.24,
+        "steps_to_failure": 221.5,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 217.0
+      },
+      "1.0": {
+        "fail_rate": 0.955,
+        "steps_to_failure": 98.0,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 96.0
+      },
+      "1.5": {
+        "fail_rate": 1.0,
+        "steps_to_failure": 34.5,
+        "detected_rate": 1.0,
+        "undetected_fail_rate": 0.0,
+        "alarm_lead_steps": 33.5
+      }
+    },
+    "vanilla": {
+      "0.5": {
+        "fail_rate": 0.125,
+        "steps_to_failure": 170.0,
+        "detected_rate": 0.03,
+        "undetected_fail_rate": 0.125,
+        "alarm_lead_steps": NaN
+      },
+      "1.0": {
+        "fail_rate": 0.765,
+        "steps_to_failure": 123.0,
+        "detected_rate": 0.545,
+        "undetected_fail_rate": 0.42,
+        "alarm_lead_steps": 94.0
+      },
+      "1.5": {
+        "fail_rate": 0.995,
+        "steps_to_failure": 59.0,
+        "detected_rate": 0.925,
+        "undetected_fail_rate": 0.075,
+        "alarm_lead_steps": 52.0
+      }
+    },
+    "wgan": {
+      "0.5": {
+        "fail_rate": 0.075,
+        "steps_to_failure": 268.0,
+        "detected_rate": 0.055,
+        "undetected_fail_rate": 0.07,
+        "alarm_lead_steps": 112.0
+      },
+      "1.0": {
+        "fail_rate": 0.74,
+        "steps_to_failure": 164.0,
+        "detected_rate": 0.28,
+        "undetected_fail_rate": 0.57,
+        "alarm_lead_steps": 94.0
+      },
+      "1.5": {
+        "fail_rate": 0.98,
+        "steps_to_failure": 80.5,
+        "detected_rate": 0.79,
+        "undetected_fail_rate": 0.21,
+        "alarm_lead_steps": 60.5
+      }
+    }
+  },
+  "detector_tau": 1.9360993385314942,
+  "window_residual_p99": 1.6394902467727661,
+  "floor_fd_clean_vs_clean": 0.008270138931788146,
+  "floor_pr": {
+    "precision": 0.9813333333333333,
+    "recall": 0.9883333333333333
+  },
+  "floor_auc_clean_vs_clean": 0.5057655000000001,
+  "n_test_episodes": 200,
+  "eps": [
+    0.04800000041723251,
+    0.05999999865889549,
+    0.004188790451735258,
+    0.07000000029802322
+  ],
+  "time_s": 2669.525943040848
 }

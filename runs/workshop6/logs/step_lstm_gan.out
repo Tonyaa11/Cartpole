@@ -1,0 +1,13 @@
+  [lstm_finetune_balgan_s42] epoch  1 loss 0.1179 val AUPRC 0.7994 AUROC 0.9946 (12s)
+  [lstm_finetune_balgan_s42] epoch  2 loss 0.0732 val AUPRC 0.8880 AUROC 0.9958 (24s)
+  [lstm_finetune_balgan_s42] epoch  3 loss 0.0605 val AUPRC 0.9022 AUROC 0.9958 (35s)
+  [lstm_finetune_balgan_s42] epoch  4 loss 0.0527 val AUPRC 0.8999 AUROC 0.9950 (47s)
+  [lstm_finetune_balgan_s42] epoch  5 loss 0.0476 val AUPRC 0.9109 AUROC 0.9944 (59s)
+  [lstm_finetune_balgan_s42] epoch  6 loss 0.0427 val AUPRC 0.9159 AUROC 0.9961 (70s)
+  [lstm_finetune_balgan_s42] epoch  7 loss 0.0403 val AUPRC 0.9118 AUROC 0.9956 (82s)
+  [lstm_finetune_balgan_s42] epoch  8 loss 0.0374 val AUPRC 0.9100 AUROC 0.9952 (93s)
+  [lstm_finetune_balgan_s42] epoch  9 loss 0.0356 val AUPRC 0.9198 AUROC 0.9936 (105s)
+  [lstm_finetune_balgan_s42] epoch 10 loss 0.0340 val AUPRC 0.9316 AUROC 0.9957 (116s)
+  [lstm_finetune_balgan_s42] epoch 11 loss 0.0329 val AUPRC 0.9335 AUROC 0.9954 (128s)
+  [lstm_finetune_balgan_s42] epoch 12 loss 0.0310 val AUPRC 0.9147 AUROC 0.9952 (139s)
+[lstm_finetune_balgan_s42] val AUPRC 0.9348 | thr_f1 0.936

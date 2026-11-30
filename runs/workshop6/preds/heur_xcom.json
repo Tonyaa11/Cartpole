@@ -1,0 +1,10 @@
+{
+  "name": "heur_xcom",
+  "kind": "|XcoM| / limits of stability (Hof et al., 2005)",
+  "thr_f1": 1.0209913049832635,
+  "thr_sens90": 0.9008833765983582,
+  "val": {
+    "auroc": 0.9913069297506804,
+    "auprc": 0.5574141096935038
+  }
+}

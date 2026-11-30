@@ -1,0 +1,23 @@
+{
+  "name": "lstm_finetune_p10_s42",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 42,
+    "patients_frac": 0.1
+  },
+  "thr_f1": 0.9735390336995938,
+  "thr_sens90": 0.9517545700073242,
+  "val": {
+    "auroc": 0.9957399204682919,
+    "auprc": 0.7522422617420171
+  },
+  "train_time_s": 17.749054670333862,
+  "best_epoch": 3,
+  "n_train": 12869,
+  "pos_weight": 13.29888888888889,
+  "params": 53569
+}

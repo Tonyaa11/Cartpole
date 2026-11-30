@@ -1,0 +1,16 @@
+[heur_xcom] val AUROC 0.9913 AUPRC 0.5574
+[heur_tilt] val AUROC 0.9334 AUPRC 0.5371
+[heur_velocity] val AUROC 0.8933 AUPRC 0.1391
+/usr/local/lib/python3.13/site-packages/sklearn/linear_model/_logistic.py:451: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+[w1_lr_zeroshot] val AUROC 0.9311 AUPRC 0.4190
+/usr/local/lib/python3.13/site-packages/sklearn/linear_model/_logistic.py:451: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+[w1_lr_retrained] val AUROC 0.9936 AUPRC 0.6326
+[w1_rf_zeroshot] val AUROC 0.9518 AUPRC 0.2184
+[w1_rf_retrained] val AUROC 0.9968 AUPRC 0.9067
+[w1_gb_zeroshot] val AUROC 0.9170 AUPRC 0.3404
+[w1_gb_retrained] val AUROC 0.9969 AUPRC 0.9111
+[w4_vae_zeroshot] val AUROC 0.7037 AUPRC 0.0418
+[w4_vae_finetune] val AUROC 0.9554 AUPRC 0.3772
+[w4_vae_scratch] val AUROC 0.9527 AUPRC 0.3591

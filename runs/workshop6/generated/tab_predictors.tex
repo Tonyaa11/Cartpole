@@ -1,0 +1,21 @@
+Clinical & Sway-angle threshold & no learning & 0.917 & 0.533 & 0.500 & 0.995 & 0.566 & 0.9934 & 0.866 & 0.828 & 0.062 & 0.600 & 0.22 & 52 \\ \hline
+Clinical & Sway-velocity threshold (Wu) & no learning & 0.883 & 0.197 & 0.266 & 0.988 & 0.225 & 0.9903 & 0.866 & 0.739 & 0.042 & 0.794 & 0.78 & 249 \\ \hline
+Clinical & XcoM / margin of stability (Hof) & no learning & 0.976 & 0.577 & 0.692 & 0.994 & 0.593 & 0.9959 & 0.836 & 0.987 & 0.466 & 0.947 & 0.44 & 150 \\ \hline
+W1 & Logistic regression & zero-shot & 0.914 & 0.403 & 0.535 & 0.994 & 0.531 & 0.9939 & 0.868 & 0.861 & 0.076 & 0.824 & 0.55 & 238 \\ \hline
+W1 & Random forest & zero-shot & 0.929 & 0.214 & 0.410 & 0.988 & 0.309 & 0.9922 & 0.909 & 0.902 & 0.109 & 0.682 & 0.36 & 650 \\ \hline
+W1 & Gradient boosting & zero-shot & 0.892 & 0.318 & 0.440 & 0.991 & 0.399 & 0.9926 & 0.845 & 0.803 & 0.053 & 0.853 & 0.44 & 769 \\ \hline
+W1 & Logistic regression & method reuse & 0.983 & 0.662 & 0.844 & 0.992 & 0.573 & 0.9979 & 0.876 & 0.990 & 0.534 & 0.988 & 0.54 & 220 \\ \hline
+W1 & Random forest & method reuse & 0.986 & 0.901 & 0.764 & 0.999 & 0.899 & 0.9969 & 0.890 & 0.996 & 0.749 & 0.935 & 0.46 & 45 \\ \hline
+W1 & Gradient boosting & method reuse & 0.986 & 0.898 & 0.814 & 0.998 & 0.848 & 0.9976 & 0.875 & 0.997 & 0.768 & 0.982 & 0.48 & 90 \\ \hline
+W4 & $\beta$-VAE monitor & zero-shot & 0.690 & 0.041 & 0.120 & 0.986 & 0.103 & 0.9884 & 0.840 & 0.496 & 0.021 & 0.747 & 0.82 & 1131 \\ \hline
+W4 & $\beta$-VAE monitor & fine-tuned & 0.959 & 0.548 & 0.643 & 0.990 & 0.448 & 0.9953 & 0.916 & 0.889 & 0.098 & 0.971 & 0.70 & 739 \\ \hline
+W4 & $\beta$-VAE monitor & scratch & 0.957 & 0.535 & 0.582 & 0.992 & 0.486 & 0.9945 & 0.916 & 0.882 & 0.093 & 0.929 & 0.66 & 565 \\ \hline
+W2 & LSTM & zero-shot & 0.940 & 0.548 & 0.510 & 0.996 & 0.653 & 0.9936 & 0.856 & 0.864 & 0.076 & 0.671 & 0.27 & 102 \\ \hline
+W2 & LSTM & frozen encoder & 0.982 & 0.742 & 0.743 & 0.996 & 0.730 & 0.9966 & 0.836 & 0.992 & 0.594 & 0.888 & 0.44 & 62 \\ \hline
+W2 & LSTM & scratch & 0.988$\pm$0.001 & 0.905$\pm$0.006 & 0.768 & 0.999 & 0.917 & 0.9970 & 0.863 & 0.997 & 0.806 & 0.918 & 0.45 & 12 \\ \hline
+W2 & LSTM (main design) & fine-tuned & 0.989$\pm$0.001 & \textbf{0.913$\pm$0.004} & 0.818 & 0.999 & 0.897 & 0.9976 & 0.864 & 0.998 & 0.842 & 0.933 & 0.47 & 17 \\ \hline
+W2+W5 & LSTM + cWGAN-GP pre-falls & fine-tuned & 0.989 & 0.904 & 0.805 & 0.998 & 0.868 & 0.9974 & 0.859 & 0.997 & 0.788 & 0.929 & 0.48 & 18 \\ \hline
+\multicolumn{15}{l}{\emph{Published pre-impact detectors (simulated falls vs.\ daily activities; not the same task):}} \\
+Lit. & Threshold detectors \cite{hu2016} & -- & -- & -- & 0.95--1.00 & 0.92--1.00 & -- & -- & -- & -- & -- & -- & 0.07--0.75 & -- \\
+Lit. & ML detectors (SVM, HMM, ANN) \cite{hu2016} & -- & -- & -- & 0.80--1.00 & 0.86--1.00 & -- & -- & -- & -- & -- & -- & 0.04--0.40 & -- \\
+Lit. & VA / TF thresholds on SisFall \cite{ahn2019} & -- & -- & -- & 1.00 & 0.78--0.84 & -- & -- & -- & -- & -- & -- & 0.40--0.43 & -- \\ \hline

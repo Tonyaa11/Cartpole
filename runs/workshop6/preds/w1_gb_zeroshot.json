@@ -1,0 +1,12 @@
+{
+  "name": "w1_gb_zeroshot",
+  "kind": "W1 Gradient Boosting (zeroshot)",
+  "thr_f1": 0.3429749402579789,
+  "thr_sens90": 0.0025388695789207785,
+  "val": {
+    "auroc": 0.9170181165395185,
+    "auprc": 0.3404441511023388
+  },
+  "train_time_s": 0.900360107421875,
+  "n_train": 24782
+}
