@@ -1,0 +1,10 @@
+{
+  "name": "w4_vae_zeroshot",
+  "kind": "W4 beta-VAE recon + KL (zero-shot)",
+  "thr_f1": 106.16230048622975,
+  "thr_sens90": 27.823558807373047,
+  "val": {
+    "auroc": 0.7037357745487466,
+    "auprc": 0.04177158558171948
+  }
+}

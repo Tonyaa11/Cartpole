@@ -1,0 +1,22 @@
+{
+  "name": "lstm_finetune_auggeneric_s42",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "generic",
+    "seed": 42
+  },
+  "thr_f1": 0.9940537780128594,
+  "thr_sens90": 0.990872859954834,
+  "val": {
+    "auroc": 0.9983871531832051,
+    "auprc": 0.9361402930594703
+  },
+  "train_time_s": 88.29699420928955,
+  "best_epoch": 6,
+  "n_train": 136246,
+  "pos_weight": 18.055384615384614,
+  "params": 53569
+}

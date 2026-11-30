@@ -1,0 +1,22 @@
+{
+  "name": "lstm_finetune_balgan_s42",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "gan",
+    "augment": "phys",
+    "seed": 42
+  },
+  "thr_f1": 0.8561574187310689,
+  "thr_sens90": 0.7460625767707825,
+  "val": {
+    "auroc": 0.9952242150034476,
+    "auprc": 0.9172418754541617
+  },
+  "train_time_s": 1650.4526455402374,
+  "best_epoch": 11,
+  "n_train": 164846,
+  "pos_weight": 1.0,
+  "params": 53569
+}

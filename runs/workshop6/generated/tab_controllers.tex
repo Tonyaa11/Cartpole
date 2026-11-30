@@ -1,0 +1,11 @@
+-- & No assistance & -- & 0.368 & 0.585 & 9.3 & 1.70 & 0.0 & 0 & 0.0 & 0 \\ \hline
+Published & Gravity compensation & no learning & 0.825 & 0.960 & 20.9 & 2.07 & 16.6 & 67 & 7.2 & 96 \\ \hline
+Published & PD assist, tuned (pure damping) & no learning & \textbf{0.020} & 0.055 & 0.5 & 0.71 & 5.6 & 26 & 1.0 & 126 \\ \hline
+W3 & DQN, 2 actions & zero-shot & 0.800 & 0.860 & 20.3 & 2.90 & 42.9 & 100 & 100.0 & 1963 \\ \hline
+W3 & DQN, 2 actions & scratch & 0.055 & 0.100 & 1.4 & 1.31 & 46.5 & 100 & 100.0 & 1378 \\ \hline
+W3 & DQN, 2 actions & fine-tuned & 0.167 & 0.290 & 4.2 & 1.21 & 45.9 & 100 & 100.0 & 1542 \\ \hline
+W3 & DQN, 5 actions & first layer frozen & 0.062 & 0.115 & 1.6 & 1.49 & 16.2 & 46 & 21.6 & 1248 \\ \hline
+W3 & DQN, 5 actions & scratch & 0.093$\pm$0.017 & 0.163 & 2.4 & 1.44 & 1.5 & 5 & 0.4 & 159 \\ \hline
+W3 & DQN, 5 actions & fine-tuned (new head) & 0.080$\pm$0.030 & 0.137 & 2.0 & 1.53 & 12.2 & 42 & 10.7 & 664 \\ \hline
+Team 5 & PPO actor-critic & scratch & 0.164$\pm$0.032 & 0.275 & 4.2 & 1.87 & 7.3 & 60 & 0.0 & 239 \\ \hline
+W2+PD & Risk-gated PD (assist-as-needed) & hybrid & 0.042 & 0.080 & 1.1 & 1.05 & 3.8 & 17 & 0.9 & 154 \\ \hline

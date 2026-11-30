@@ -1,0 +1,18 @@
+{
+  "run": "vanilla",
+  "seed": 99,
+  "best_epoch": 95,
+  "best_val": {
+    "score": 0.524,
+    "epoch": 95,
+    "fail_rate": 0.84,
+    "steps_to_failure": 149.0,
+    "detected_rate": 0.56,
+    "undetected_fail_rate": 0.44,
+    "alarm_lead_steps": 108.0
+  },
+  "train_time_s": 919.7952733039856,
+  "epochs": 100,
+  "q_scale": 0.07468795776367188,
+  "tau": 1.9360993385314942
+}

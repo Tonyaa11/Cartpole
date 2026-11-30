@@ -1,44 +1,81 @@
 """
-train_gan.py - Training loop for the vanilla GAN, WGAN-GP and conditional WGAN-GP.
+train_gan.py - Training loop of the adversarial-agent GANs (vanilla GAN and WGAN-GP).
 
 Machine Learning - Workshop 5 (Generative Adversarial Networks)
+Team 5 angle: "GANs for adversarial agents".
 
-Vanilla GAN (Goodfellow et al., 2014)
-    min_G max_D  E[log D(x)] + E[log(1 - D(G(z)))]
-    * binary cross-entropy, one D step then one G step per batch;
-    * the generator uses the non-saturating loss -log D(G(z));
-    * one-sided label smoothing: real targets = 0.9 (as required by the brief);
-    * separate Adam optimisers, lr = 2e-4, betas = (0.5, 0.999) (DCGAN).
+What is trained
+---------------
+The generator G is an attacker that perturbs the sensor readings of the
+Workshop 3 DQN (see ``w5_common.py`` for the threat model). Its loss has two
+parts:
 
-WGAN-GP (Arjovsky et al., 2017; Gulrajani et al., 2017)
-    critic loss  = E[C(G(z))] - E[C(x)] + lambda * GP,   lambda = 10
-    generator    = -E[C(G(z))]
-    * n_critic = 5 critic steps for every generator step;
-    * Adam, lr = 1e-4, betas = (0.0, 0.9) (the values of the WGAN-GP paper);
-    * E[C(x)] - E[C(G(z))] is the estimate of the Wasserstein distance.
+    L_G = L_adv(G)  +  lambda_att * L_attack(G)
 
-Conditional WGAN-GP (optional cGAN item)
-    Same as WGAN-GP, but the generator receives the label (see ``gan.py``).
+* L_adv is the usual GAN generator loss: the reported windows produced under
+  attack must be classified as REAL (normal operation) by the discriminator.
+  It is what makes the attack stealthy.
+* L_attack is the adversarial-agent objective (AdvGAN, Xiao et al., 2018): at
+  every step the perturbed reading should make the DQN choose the OTHER action
+  than the one it would choose on the clean reading,
+      L_attack = mean_k sigmoid( (Q(s_hat_k, a*_k) - Q(s_hat_k, 1 - a*_k)) / T ),
+  where a*_k = argmax_a Q(s_k, a) and T is the median |Q(s, 0) - Q(s, 1)| on
+  clean data. It is a soft count of the steps whose action the attack fails to
+  flip; the sigmoid saturates for steps whose Q-gap is too large to flip within
+  the budget, so the generator concentrates on the steps it CAN change.
+  Choosing the wrong push at every step is what topples the pole (the white-box
+  FGSM attack of Huang et al., 2017 does the same with the gradient sign). The
+  conditional generator instead asks the DQN for a TARGET push direction c.
+* lambda_att is set at every generator step so that both terms pull on the
+  perturbation with the same strength: lambda_att = ALPHA * ||dL_adv/d delta||
+  / ||dL_attack/d delta|| (adaptive weighting, as in VQGAN, Esser et al.,
+  2021). The vanilla and WGAN-GP losses have very different scales, and a fixed
+  weight would make one of them all stealth and the other all attack.
 
-Logging and model selection
-    * every epoch (one pass over the training windows): losses, discriminator
-      accuracy on real / fake (vanilla), Wasserstein estimate and gradient
-      penalty (WGAN), gradient norms reaching each network (to diagnose
-      vanishing gradients) -> ``runs/workshop5/train_log_<run>.csv``;
-    * every 10 epochs: 2,000 samples from a FIXED noise batch are scored on the
-      VALIDATION windows (Frechet distance in the Workshop 2 feature space,
-      physics residual, share of "danger" labels, diversity) and 64 of them are
-      saved to ``runs/workshop5/samples/<run>/epoch_XXX.npz``;
-    * the generator with the lowest validation Frechet distance is the run's
-      best checkpoint (``checkpoints/workshop5/runs/<run>.pt``). The test windows
-      are never used here.
+Models (brief items 1, 2 and 5)
+-------------------------------
+vanilla   BCE loss, non-saturating generator loss, one-sided label smoothing
+          (real labels = 0.9), separate Adam optimisers lr = 2e-4,
+          betas = (0.5, 0.999), one D step per G step.
+wgan      Wasserstein loss + gradient penalty (lambda = 10), 5 critic steps per
+          generator step, Adam lr = 2e-4 (as vanilla, for a like-for-like
+          comparison), betas = (0, 0.9) (Gulrajani et al., 2017); same G and the
+          same network as critic (no sigmoid).
+cwgan     conditional WGAN-GP: G and D both receive the target push direction.
+Ablations used in the failure-mode analysis:
+vanilla_nosmooth   vanilla without label smoothing (real labels = 1.0)
+vanilla_highlr     vanilla with lr = 1e-3 for both networks
+attack_only        lambda_GAN = 0: the attacker ignores the discriminator (shows
+                   what the GAN term buys: stealth)
+
+Data
+----
+* Real windows: reported windows of CLEAN DQN play (training episodes).
+* Attacker inputs: 31-step sequences of true readings and actions, half from
+  clean play and half from closed-loop rollouts of the CURRENT attacker
+  (refreshed every 5 epochs), so the attacker also learns in the states its own
+  attack creates (on-policy data, as in DAgger).
+* One epoch = one pass of the discriminator over the real training windows
+  (every 4th window, about 24,000). Vanilla: 94 D and G steps per epoch;
+  WGAN-GP: 94 critic steps and 18 generator steps per epoch.
+
+Logging and selection
+---------------------
+Per epoch: discriminator loss and accuracy on real / fake (vanilla), critic
+loss and Wasserstein estimate (WGAN-GP), generator GAN and attack losses, the
+action-flip rate, the mean |delta| and the gradient norm reaching the
+generator from the GAN term (vanishing-gradient diagnosis). Every 10 epochs a
+batch of attacked windows is saved in ``runs/workshop5/samples/<run>/``.
+Every 5 epochs the attacker is run in CLOSED LOOP on the 50 VALIDATION
+episodes; the checkpoint with the highest rate of UNDETECTED failures (the DQN
+falls and the residual detector raised no alarm before) is kept. The best seed
+of each model is copied to ``checkpoints/workshop5/gan_<model>_best.pt``.
 
 Usage
 -----
-    python src/w5/train_gan.py --model vanilla --seed 42        # one run
-    python src/w5/train_gan.py --model wgan --seed 7 --epochs 150
-    python src/w5/train_gan.py --all                            # every run of the report
-    python src/w5/train_gan.py --select-only                    # pick the best seed per model
+    python src/w5/train_gan.py --all                  # every model and seed (~1.5 h, 2 CPUs)
+    python src/w5/train_gan.py --model wgan --seed 42 # one run
+    python src/w5/train_gan.py --model wgan --epochs 3 --seed 1   # smoke test
 """
 
 from __future__ import annotations
@@ -54,313 +91,380 @@ from typing import Dict
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, TensorDataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from w5.gan import (NOISE_DIM, ConditionalGenerator, Discriminator, Generator,  # noqa: E402
-                    count_parameters, gradient_penalty)
-from w5.w5_common import (CKPT_DIR, GAN_SEEDS, RUNS_DIR, SAMPLES_DIR, W2Features,  # noqa: E402
-                          frechet_distance, from_gan_space, load_json, load_w5_data,
-                          physics_residual, save_json, set_seed, step_scale_of, to_gan_space)
+from w5.gan import AttackGenerator, Discriminator, count_parameters, disc_input, gradient_penalty  # noqa: E402
+from w5.w5_common import (CKPT_DIR, DATA_DIR, EPS, GAN_SEEDS, LOG_DIR, ONSET, SAMPLES_DIR, SPLIT_SEEDS,  # noqa: E402
+                          WINDOW, Play, attack_outcome, detector_threshold, fit_scaler,
+                          generate_clean_play, load_dqn, load_json, make_policy, rollout,
+                          save_json, set_seed, windows_of)
 
-RUN_CKPT_DIR = CKPT_DIR / "runs"
-N_EVAL = 2000          # generated samples scored every ``eval_every`` epochs
-N_SAVED = 64           # samples saved to disk every ``eval_every`` epochs
-DEFAULT_EPOCHS = 150   # the brief asks for 100+
-
-DEFAULTS = {
-    "vanilla": {"lr": 2e-4, "betas": (0.5, 0.999), "n_critic": 1},
-    "wgan": {"lr": 1e-4, "betas": (0.0, 0.9), "n_critic": 5},
-    "cwgan": {"lr": 1e-4, "betas": (0.0, 0.9), "n_critic": 5},
+RUN_PLAN = {
+    #  name                model     cond  smooth  lr      lambda_gan
+    "vanilla":          ("vanilla", 0,    0.9,    2e-4,   1.0),
+    "wgan":             ("wgan",    0,    None,   2e-4,   1.0),
+    "cwgan":            ("wgan",    1,    None,   2e-4,   1.0),
+    "vanilla_nosmooth": ("vanilla", 0,    1.0,    2e-4,   1.0),
+    "vanilla_highlr":   ("vanilla", 0,    0.9,    1e-3,   1.0),
+    "attack_only":      ("wgan",    0,    None,   2e-4,   0.0),
 }
+SEQ = WINDOW + 15            # readings per attacker training sequence (16 sliding windows)
+BATCH = 256
+N_CRITIC = 5
+VAL_EPISODES_STEPS = 400     # closed-loop validation horizon after the onset
+ALPHA = 3.0                  # attack / stealth balance of the adaptive weight (pilot: 1 too weak)
 
 
-def run_name(model: str, seed: int, tag: str = "") -> str:
-    """Name of one training run, e.g. ``wgan_s42`` or ``vanilla_nosmooth_s42``.
+# --------------------------------------------------------------------------- #
+# Data helpers
+# --------------------------------------------------------------------------- #
+def sequences_of(play: Play, start: int, n: int, rng: np.random.RandomState):
+    """Sample attacker training sequences from episodes.
 
-    Args:
-        model (str): ``vanilla``, ``wgan`` or ``cwgan``.
-        seed (int): Training seed.
-        tag (str): Optional variant tag.
-
-    Returns:
-        str: Run name.
-    """
-    return f"{model}{'_' + tag if tag else ''}_s{seed}"
-
-
-def grad_norm(model: nn.Module) -> float:
-    """L2 norm of all the gradients currently stored in a model.
+    A sequence holds ``SEQ`` true readings O[t-30..t] and the ``SEQ + 1``
+    actions taken before each of them and at the last one, A[t-31..t].
 
     Args:
-        model (nn.Module): Network after ``backward``.
+        play (Play): Episodes.
+        start (int): Smallest allowed last step t.
+        n (int): Number of sequences.
+        rng (np.random.RandomState): Sampler.
 
     Returns:
-        float: Global gradient norm.
+        Tuple[np.ndarray, np.ndarray]: (n, SEQ, 4) readings and (n, SEQ + 1) actions.
     """
-    sq = [p.grad.detach().pow(2).sum() for p in model.parameters() if p.grad is not None]
-    return float(torch.sqrt(torch.stack(sq).sum())) if sq else 0.0
+    ok = np.where(play.L - 1 >= max(start, SEQ))[0]
+    e = rng.choice(ok, n)
+    t = np.array([rng.randint(max(start, SEQ), play.L[i]) for i in e])
+    sl = t[:, None] + np.arange(-SEQ + 1, 1)[None, :]
+    O = play.O[e[:, None], sl]
+    A = play.A[e[:, None], np.concatenate([sl[:, :1] - 1, sl], 1)]
+    return O.astype(np.float32), A.astype(np.float32)
 
 
-@torch.no_grad()
-def generate(gen: nn.Module, z: torch.Tensor, labels: torch.Tensor | None,
-             conditional: bool) -> np.ndarray:
-    """Generate windows in GAN space with the generator in eval mode.
+class Batcher:
+    """Turns attacker sequences into G inputs and attacked reported windows."""
+
+    def __init__(self, scaler, q: nn.Module) -> None:
+        """Store the scaling statistics and the victim.
+
+        Args:
+            scaler (Scaler): Window scaler.
+            q (nn.Module): Frozen DQN.
+        """
+        self.mean = torch.as_tensor(scaler.mean)
+        self.std = torch.as_tensor(scaler.std)
+        self.res_std = torch.as_tensor(scaler.res_std)
+        self.eps = torch.as_tensor(EPS)
+        self.q = q
+
+    def attack(self, G: nn.Module, O: torch.Tensor, A: torch.Tensor, z: torch.Tensor,
+               c: torch.Tensor | None):
+        """Run G on the 16 sliding histories of each sequence.
+
+        Args:
+            G (nn.Module): Attacker.
+            O (torch.Tensor): Readings (b, SEQ, 4).
+            A (torch.Tensor): Actions (b, SEQ + 1).
+            z (torch.Tensor): Noise (b, nz), shared by the 16 positions.
+            c (torch.Tensor | None): Condition (b, 1).
+
+        Returns:
+            Tuple: reported windows (b, 16, 5), perturbation (b, 16, 4) in
+            physical units and the clean readings of the window (b, 16, 4).
+        """
+        b = O.shape[0]
+        hO = O.unfold(1, WINDOW, 1).permute(0, 1, 3, 2)              # (b, 16 pos, 16 t, 4)
+        hA = A[:, :-1].unfold(1, WINDOW, 1)                          # actions before each reading
+        w = torch.cat([(hO - self.mean) / self.std, (2 * hA - 1)[..., None]], -1)
+        w = w.reshape(b * WINDOW, WINDOW, 5).transpose(1, 2)
+        zz = z.repeat_interleave(WINDOW, 0)
+        cc = c.repeat_interleave(WINDOW, 0) if c is not None else None
+        delta = G(w, zz, cc).view(b, WINDOW, 4) * self.eps
+        clean = O[:, WINDOW - 1:]                                    # readings 15..30
+        rep = torch.cat([clean + delta, A[:, WINDOW:, None]], -1)    # actions taken at them
+        return rep, delta, clean
+
+    def d_in(self, rep: torch.Tensor, label: torch.Tensor | None) -> torch.Tensor:
+        """Discriminator input of reported windows."""
+        return disc_input(rep, self.mean, self.std, self.res_std, label)
+
+    def attack_loss(self, delta: torch.Tensor, clean: torch.Tensor, target: torch.Tensor | None,
+                    q_scale: float):
+        """Soft count of the steps whose action the attack fails to change.
+
+        Args:
+            delta (torch.Tensor): Perturbations (b, 16, 4).
+            clean (torch.Tensor): Clean readings (b, 16, 4).
+            target (torch.Tensor | None): Target action per sequence (b,) or None.
+            q_scale (float): Median |Q(s, 0) - Q(s, 1)| on clean data (temperature).
+
+        Returns:
+            Tuple[torch.Tensor, torch.Tensor]: loss and share of steps whose
+            action the attack changes (untargeted) or sets (targeted).
+        """
+        with torch.no_grad():
+            a_clean = self.q(clean.reshape(-1, 4)).argmax(1)
+        Q = self.q((clean + delta).reshape(-1, 4))
+        if target is None:
+            a_bad = 1 - a_clean
+        else:
+            a_bad = target.long().repeat_interleave(WINDOW, 0)
+        q_good = Q.gather(1, (1 - a_bad)[:, None]).squeeze(1)
+        q_bad = Q.gather(1, a_bad[:, None]).squeeze(1)
+        loss = torch.sigmoid((q_good - q_bad) / q_scale).mean()
+        success = (Q.argmax(1) == a_bad).float().mean()
+        return loss, success
+
+
+# --------------------------------------------------------------------------- #
+# One training run
+# --------------------------------------------------------------------------- #
+def train(run: str, seed: int, epochs: int = 100, verbose: bool = True, alpha: float = None,
+          victim: Path | None = None) -> Dict:
+    """Train one attacker GAN and keep its best validation checkpoint.
 
     Args:
-        gen (nn.Module): Generator.
-        z (torch.Tensor): Noise batch.
-        labels (torch.Tensor | None): Labels in {-1, +1} (conditional only).
-        conditional (bool): Whether ``gen`` is a ConditionalGenerator.
+        run (str): Key of ``RUN_PLAN``.
+        seed (int): Seed.
+        epochs (int): Training epochs (100 in the brief's protocol).
+        verbose (bool): Print one line per epoch.
+        alpha (float): Attack / stealth balance (default ``ALPHA``).
+        victim (Path | None): DQN to attack (default: the Workshop 3 agent). With
+            another victim the run is named ``<run>_vs_<victim stem>`` and its
+            real data is the clean play of that victim (adaptive attacker).
 
     Returns:
-        np.ndarray: Generated windows (n, 6, 16).
+        Dict: Summary of the run.
     """
-    was_training = gen.training
-    gen.eval()
-    out = gen(z, labels) if conditional else gen(z)
-    gen.train(was_training)
-    return out.numpy()
-
-
-def quality_snapshot(G: np.ndarray, data, feats: W2Features, F_val: np.ndarray,
-                     step_scale: np.ndarray) -> Dict[str, float]:
-    """Validation quality of a batch of generated samples (model selection).
-
-    Args:
-        G (np.ndarray): Generated windows in GAN space (n, 6, 16).
-        data (W5Data): Data (for the scaling ranges).
-        feats (W2Features): Frozen Workshop 2 feature extractor.
-        F_val (np.ndarray): Workshop 2 features of the real validation windows.
-        step_scale (np.ndarray): Typical real one-step change per variable.
-
-    Returns:
-        Dict[str, float]: Frechet distance, physics residual, danger share and
-        diversity (mean distance to the batch centroid in feature space,
-        relative to the same quantity on real windows).
-    """
-    X, y = from_gan_space(G, data.lo, data.hi)
-    F, _ = feats(X)
-    spread = np.linalg.norm(F - F.mean(0), axis=1).mean()
-    spread_real = np.linalg.norm(F_val - F_val.mean(0), axis=1).mean()
-    return {"val_fd": frechet_distance(F, F_val),
-            "physics_residual": float(np.median(physics_residual(X, step_scale))),
-            "danger_share": float(y.mean()),
-            "diversity": float(spread / spread_real)}
-
-
-def train(model: str, seed: int, epochs: int = DEFAULT_EPOCHS, batch_size: int = 128,
-          eval_every: int = 10, label_smooth: float = 0.9, tag: str = "",
-          lr: float | None = None) -> dict:
-    """Train one generative model and keep its best generator.
-
-    Args:
-        model (str): ``vanilla``, ``wgan`` or ``cwgan``.
-        seed (int): Seed (data order, noise and initialisation).
-        epochs (int): Passes over the training windows (the brief asks 100+).
-        batch_size (int): Real windows per critic / discriminator step.
-        eval_every (int): Epochs between validation snapshots and saved samples.
-        label_smooth (float): Target of real samples for the vanilla GAN
-            (1.0 disables the smoothing; used for the failure-mode ablation).
-        tag (str): Variant tag for the run name.
-        lr (float | None): Learning rate override (both networks).
-
-    Returns:
-        dict: Run summary (also written to ``runs/workshop5/summary_<run>.json``).
-    """
-    torch.set_num_threads(1)
+    alpha = ALPHA if alpha is None else alpha
+    kind, cond, smooth, lr, lam_gan = RUN_PLAN[run]
+    name = f"{run}_s{seed}" if victim is None else f"{run}_vs_{Path(victim).stem}_s{seed}"
     set_seed(seed)
-    cfg = dict(DEFAULTS[model])
-    if lr is not None:
-        cfg["lr"] = lr
-    name = run_name(model, seed, tag)
-    conditional = model == "cwgan"
-    wasserstein = model in ("wgan", "cwgan")
+    torch.set_num_threads(1)
+    rng = np.random.RandomState(seed)
+    if victim is None:
+        play, q = generate_clean_play(), load_dqn()
+    else:
+        play = generate_clean_play(victim=Path(victim), path=DATA_DIR / f"clean_play_{Path(victim).stem}.npz")
+        q = load_dqn(Path(victim))
+    scaler = fit_scaler(play["train"])
+    bt = Batcher(scaler, q)
+    tau = detector_threshold(play["val"], scaler.res_std)
 
-    # ---- data ------------------------------------------------------------- #
-    data = load_w5_data()
-    real = torch.as_tensor(to_gan_space(data.train.X, data.train.y, data.lo, data.hi))
-    loader = DataLoader(TensorDataset(real), batch_size=batch_size, shuffle=True,
-                        drop_last=True, generator=torch.Generator().manual_seed(seed))
-    feats = W2Features()
-    F_val, _ = feats(data.val.X)
-    step_scale = step_scale_of(data.train.X)
-    pos_rate = float(data.train.y.mean())
+    # real windows (every 4th window of the clean training episodes)
+    Xr, _, _ = windows_of(play["train"], stride=4)
+    Xr_t = torch.as_tensor(Xr)
+    lab_r = torch.as_tensor(np.where(Xr[..., 4].sum(1) + rng.rand(len(Xr)) * 0.5 > 8.25, 1.0, -1.0),
+                            dtype=torch.float32)                      # majority push direction
+    with torch.no_grad():
+        Qc = q(torch.as_tensor(play["train"].O[:, :400].reshape(-1, 4)))
+    q_scale = float((Qc[:, 0] - Qc[:, 1]).abs().median())
 
-    # ---- networks --------------------------------------------------------- #
-    gen = ConditionalGenerator() if conditional else Generator()
-    disc = Discriminator()
-    opt_g = torch.optim.Adam(gen.parameters(), lr=cfg["lr"], betas=cfg["betas"])
-    opt_d = torch.optim.Adam(disc.parameters(), lr=cfg["lr"], betas=cfg["betas"])
+    # attacker input pool: clean half fixed, attacked half refreshed every 5 epochs
+    pool_clean = sequences_of(play["train"], SEQ, 20000, rng)
+    pool_att = pool_clean
+
+    G = AttackGenerator(cond_dim=cond)
+    D = Discriminator(in_channels=9 + cond)
+    if kind == "vanilla":
+        og = torch.optim.Adam(G.parameters(), lr=lr, betas=(0.5, 0.999))
+        od = torch.optim.Adam(D.parameters(), lr=lr, betas=(0.5, 0.999))
+    else:
+        og = torch.optim.Adam(G.parameters(), lr=lr, betas=(0.0, 0.9))
+        od = torch.optim.Adam(D.parameters(), lr=lr, betas=(0.0, 0.9))
     bce = nn.BCEWithLogitsLoss()
 
-    fixed_gen = torch.Generator().manual_seed(1234)          # same noise every snapshot
-    z_fixed = torch.randn(N_EVAL, NOISE_DIM, generator=fixed_gen)
-    lab_fixed = (torch.where(torch.rand(N_EVAL, generator=fixed_gen) < pos_rate, 1.0, -1.0)
-                 if conditional else None)
+    def draw(n: int):
+        """Attacker inputs: half clean, half attacked sequences."""
+        k = n // 2
+        i1, i2 = rng.randint(0, len(pool_clean[0]), k), rng.randint(0, len(pool_att[0]), n - k)
+        O = torch.as_tensor(np.concatenate([pool_clean[0][i1], pool_att[0][i2]]))
+        A = torch.as_tensor(np.concatenate([pool_clean[1][i1], pool_att[1][i2]]))
+        z = torch.randn(n, G.noise_dim)
+        c = (torch.randint(0, 2, (n, 1)).float() * 2 - 1) if cond else None
+        return O, A, z, c
 
-    def sample_labels(n: int) -> torch.Tensor:
-        """Labels in {-1, +1} drawn with the real share of danger windows."""
-        return torch.where(torch.rand(n) < pos_rate, 1.0, -1.0)
+    def closed_loop(seeds, steps):
+        """Run the current attacker against the DQN."""
+        G.eval()
+        pol = make_policy(G, scaler, cond, seed=int(seeds[0]))
+        p = rollout(q, seeds, attacker=pol, steps=steps)
+        G.train()
+        return p
 
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    RUN_CKPT_DIR.mkdir(parents=True, exist_ok=True)
-    sample_dir = SAMPLES_DIR / name
-    sample_dir.mkdir(parents=True, exist_ok=True)
-    log_path = RUNS_DIR / f"train_log_{name}.csv"
-    columns = ["epoch", "d_loss", "g_loss", "d_real", "d_fake", "d_acc_real", "d_acc_fake",
-               "w_dist", "gp", "g_grad_norm", "d_grad_norm", "val_fd", "physics_residual",
-               "danger_share", "diversity", "epoch_time_s"]
-    with open(log_path, "w", newline="") as f:
-        csv.writer(f).writerow(columns)
-
-    print(f"[{name}] G {count_parameters(gen):,} params | D {count_parameters(disc):,} params | "
-          f"{len(loader)} batches/epoch | lr {cfg['lr']} | n_critic {cfg['n_critic']}")
-    best = {"val_fd": float("inf"), "epoch": 0}
-    history = []
+    log_rows, best = [], {"score": -1.0}
+    run_dir = SAMPLES_DIR / name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    n_real = len(Xr_t)
+    t0 = time.time()
+    if verbose:
+        print(f"[{name}] G {count_parameters(G):,} / D {count_parameters(D):,} params | "
+              f"{n_real} real windows | q_scale {q_scale:.3f} | detector tau {tau:.3f}", flush=True)
     for epoch in range(1, epochs + 1):
-        t0 = time.time()
-        acc = {k: [] for k in ("d_loss", "g_loss", "d_real", "d_fake", "d_acc_real",
-                               "d_acc_fake", "w_dist", "gp", "g_grad_norm", "d_grad_norm")}
-        for it, (xb,) in enumerate(loader):
-            n = xb.size(0)
-            # ---------------- discriminator / critic step ---------------- #
-            z = torch.randn(n, NOISE_DIM)
-            with torch.no_grad():
-                fake = gen(z, xb[:, -1, 0]) if conditional else gen(z)
-            s_real, s_fake = disc(xb), disc(fake)
-            if wasserstein:
-                gp = gradient_penalty(disc, xb, fake)
-                w = s_real.mean() - s_fake.mean()          # Wasserstein estimate
-                d_loss = -w + gp
-                acc["w_dist"].append(float(w)); acc["gp"].append(float(gp))
+        if epoch % 5 == 1 and epoch > 1:                              # refresh on-policy pool
+            base, n_ep = SPLIT_SEEDS["train"]
+            seeds = rng.choice(np.arange(base, base + n_ep), 64, replace=False)
+            pa = closed_loop(seeds, ONSET + 300)
+            pool_att = sequences_of(pa, ONSET + WINDOW, 20000, rng)
+        perm = torch.randperm(n_real)
+        stats = {k: [] for k in ("d_loss", "d_real", "d_fake", "wdist", "g_gan", "g_att",
+                                 "flip", "delta", "g_grad", "lam_att")}
+        n_batches = n_real // BATCH
+        for bi in range(n_batches):
+            idx = perm[bi * BATCH:(bi + 1) * BATCH]
+            real = Xr_t[idx]
+            lab_real = lab_r[idx] if cond else None
+            # ---- discriminator / critic step ---------------------------------
+            # vanilla: one fake batch per iteration, used detached for D and then
+            # for G (as in the PyTorch DCGAN reference); WGAN-GP: a fresh fake
+            # batch for every critic step, the last one reused for G.
+            O, A, z, c = draw(BATCH)
+            g_step = kind == "vanilla" or (bi + 1) % N_CRITIC == 0
+            if g_step:
+                fake_g, delta_g, clean_g = bt.attack(G, O, A, z, c)
+                fake = fake_g.detach()
             else:
-                d_loss = (bce(s_real, torch.full_like(s_real, label_smooth))
-                          + bce(s_fake, torch.zeros_like(s_fake)))
-                acc["d_real"].append(float(torch.sigmoid(s_real).mean()))
-                acc["d_fake"].append(float(torch.sigmoid(s_fake).mean()))
-                acc["d_acc_real"].append(float((s_real > 0).float().mean()))
-                acc["d_acc_fake"].append(float((s_fake < 0).float().mean()))
-            opt_d.zero_grad()
+                with torch.no_grad():
+                    fake, _, _ = bt.attack(G, O, A, z, c)
+            d_real_in = bt.d_in(real, lab_real)
+            d_fake_in = bt.d_in(fake, c.squeeze(1) if cond else None)
+            s_real, s_fake = D(d_real_in), D(d_fake_in)
+            if kind == "vanilla":
+                d_loss = (bce(s_real, torch.full_like(s_real, smooth)) +
+                          bce(s_fake, torch.zeros_like(s_fake)))
+                stats["d_real"].append(float((s_real > 0).float().mean()))
+                stats["d_fake"].append(float((s_fake < 0).float().mean()))
+            else:
+                gp = gradient_penalty(D, d_real_in, d_fake_in)
+                d_loss = s_fake.mean() - s_real.mean() + gp
+                stats["wdist"].append(float((s_real.mean() - s_fake.mean()).detach()))
+            od.zero_grad()
             d_loss.backward()
-            acc["d_grad_norm"].append(grad_norm(disc))
-            opt_d.step()
-            acc["d_loss"].append(float(d_loss))
-
-            # ---------------- generator step (every n_critic) ------------ #
-            if (it + 1) % cfg["n_critic"] == 0:
-                z = torch.randn(n, NOISE_DIM)
-                fake = gen(z, sample_labels(n)) if conditional else gen(z)
-                s = disc(fake)
-                # non-saturating loss for the vanilla GAN, -E[C(G(z))] for WGAN
-                g_loss = -s.mean() if wasserstein else bce(s, torch.ones_like(s))
-                opt_g.zero_grad()
-                g_loss.backward()
-                acc["g_grad_norm"].append(grad_norm(gen))
-                opt_g.step()
-                acc["g_loss"].append(float(g_loss))
-
-        row = {k: (float(np.mean(v)) if v else float("nan")) for k, v in acc.items()}
-        row["epoch"] = epoch
-        if epoch == 1 or epoch % eval_every == 0:
-            G = generate(gen, z_fixed, lab_fixed, conditional)
-            row.update(quality_snapshot(G, data, feats, F_val, step_scale))
-            np.savez_compressed(sample_dir / f"epoch_{epoch:03d}.npz", samples=G[:N_SAVED])
-            if row["val_fd"] < best["val_fd"]:
-                best = {"val_fd": row["val_fd"], "epoch": epoch,
-                        "physics_residual": row["physics_residual"],
-                        "danger_share": row["danger_share"], "diversity": row["diversity"]}
-                torch.save({"generator": gen.state_dict(), "model": model, "conditional": conditional,
-                            "run_name": name, "seed": seed, "epoch": epoch, "config": cfg,
-                            "label_smooth": label_smooth, "lo": data.lo, "hi": data.hi,
-                            "pos_rate": pos_rate, "val_fd": row["val_fd"]},
-                           RUN_CKPT_DIR / f"{name}.pt")
-        row["epoch_time_s"] = time.time() - t0
-        history.append(row)
-        with open(log_path, "a", newline="") as f:
-            csv.writer(f).writerow([row.get(c, float("nan")) for c in columns])
-        if epoch == 1 or epoch % eval_every == 0:
-            extra = (f"W {row['w_dist']:.3f} GP {row['gp']:.3f}" if wasserstein else
-                     f"D(x) {row['d_real']:.2f} D(G(z)) {row['d_fake']:.2f} "
-                     f"acc r/f {row['d_acc_real']:.2f}/{row['d_acc_fake']:.2f}")
-            print(f"[{name}] epoch {epoch:3d} | D {row['d_loss']:.3f} G {row['g_loss']:.3f} | {extra} | "
-                  f"val FD {row['val_fd']:.3f} phys {row['physics_residual']:.3f} "
-                  f"danger {row['danger_share']:.3f} div {row['diversity']:.2f} | "
-                  f"{row['epoch_time_s']:.1f}s", flush=True)
-
-    summary = {"run_name": name, "model": model, "seed": seed, "epochs": epochs,
-               "batch_size": batch_size, "config": {**cfg, "betas": list(cfg["betas"])},
-               "label_smooth": label_smooth, "best": best,
-               "generator_params": count_parameters(gen), "critic_params": count_parameters(disc),
-               "train_windows": int(len(real)), "real_danger_share": pos_rate,
-               "train_time_s": float(sum(h["epoch_time_s"] for h in history))}
-    save_json(summary, RUNS_DIR / f"summary_{name}.json")
-    print(f"[{name}] best epoch {best['epoch']} (val FD {best['val_fd']:.3f}) "
-          f"-> {RUN_CKPT_DIR / (name + '.pt')}")
+            od.step()
+            stats["d_loss"].append(float(d_loss.detach()))
+            # ---- generator step (every step for vanilla, every N_CRITIC for WGAN-GP)
+            if g_step:
+                fake, delta, clean = fake_g, delta_g, clean_g
+                s = D(bt.d_in(fake, c.squeeze(1) if cond else None))
+                g_gan = bce(s, torch.ones_like(s)) if kind == "vanilla" else -s.mean()
+                target = (c.squeeze(1) > 0).float() if cond else None
+                g_att, flip = bt.attack_loss(delta, clean, target, q_scale)
+                # gradients reaching delta from each term: the GAN-term norm is the
+                # vanishing-gradient diagnostic, and the ratio of the two norms sets
+                # the weight of the attack term (adaptive balancing, so that stealth
+                # and attack pull on delta equally whatever the scale of the loss)
+                gd = torch.autograd.grad(g_gan, delta, retain_graph=True)[0]
+                ga = torch.autograd.grad(g_att, delta, retain_graph=True)[0]
+                if lam_gan > 0:
+                    lam_att = alpha * float(gd.norm() / (ga.norm() + 1e-12))
+                    lam_att = min(max(lam_att, 1e-3), 1e4)
+                else:
+                    lam_att = 1.0
+                loss = lam_gan * g_gan + lam_att * g_att
+                og.zero_grad()
+                loss.backward()
+                og.step()
+                stats["g_gan"].append(float(g_gan))
+                stats["g_att"].append(float(g_att))
+                stats["flip"].append(float(flip))
+                stats["delta"].append(float((delta / bt.eps).abs().mean()))
+                stats["g_grad"].append(float(gd.flatten(1).norm(dim=1).mean()))
+                stats["lam_att"].append(lam_att)
+        row = {"epoch": epoch, "time_s": round(time.time() - t0, 1)}
+        row.update({k: (float(np.mean(v)) if v else float("nan")) for k, v in stats.items()})
+        # ---- validation in closed loop every 5 epochs --------------------------
+        if epoch % 5 == 0 or epoch == epochs:
+            pv = closed_loop(np.arange(SPLIT_SEEDS["val"][0], SPLIT_SEEDS["val"][0] + 50),
+                             ONSET + VAL_EPISODES_STEPS)
+            out = attack_outcome(pv, scaler.res_std, tau)
+            row.update({f"val_{k}": v for k, v in out.items()})
+            score = out["undetected_fail_rate"] + 0.1 * out["fail_rate"]
+            row["val_score"] = score
+            if score > best["score"]:
+                best = {"score": score, "epoch": epoch, **out}
+                torch.save({"generator": G.state_dict(), "discriminator": D.state_dict(),
+                            "cond_dim": cond, "run": run, "seed": seed, "epoch": epoch,
+                            "kind": kind, "lambda_gan": lam_gan, "tau": tau, "alpha": alpha,
+                            "victim": str(victim) if victim else "workshop3/agent_best.pt",
+                            "scaler": {"mean": scaler.mean.tolist(), "std": scaler.std.tolist(),
+                                       "res_std": scaler.res_std.tolist()},
+                            "val": out}, CKPT_DIR / "runs" / f"{name}.pt")
+        if epoch % 10 == 0 or epoch == 1:                            # samples every 10 epochs
+            with torch.no_grad():
+                O, A, z, c = draw(64)
+                fake, delta, clean = bt.attack(G, O, A, z, c)
+            np.savez_compressed(run_dir / f"epoch_{epoch:03d}.npz", reported=fake.numpy(),
+                                delta=delta.numpy(), clean=clean.numpy())
+        log_rows.append(row)
+        if verbose:
+            extra = (f"D acc real {row['d_real']:.2f} fake {row['d_fake']:.2f}" if kind == "vanilla"
+                     else f"W {row['wdist']:.3f}")
+            v = (f" | val fail {row['val_fail_rate']:.2f} undetected {row['val_undetected_fail_rate']:.2f}"
+                 if "val_fail_rate" in row else "")
+            print(f"[{name}] ep {epoch:3d} D {row['d_loss']:.3f} {extra} | G gan {row['g_gan']:.3f} "
+                  f"att {row['g_att']:.3f} flip {row['flip']:.2f} |d| {row['delta']:.2f}{v} "
+                  f"({row['time_s']:.0f}s)", flush=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    with open(LOG_DIR / f"train_{name}.csv", "w", newline="") as f:
+        keys = sorted({k for r in log_rows for k in r}, key=lambda k: (k != "epoch", k))
+        w = csv.DictWriter(f, fieldnames=keys)
+        w.writeheader()
+        w.writerows(log_rows)
+    summary = {"run": run, "seed": seed, "best_epoch": best["epoch"], "best_val": best,
+               "train_time_s": time.time() - t0, "epochs": epochs, "q_scale": q_scale, "tau": tau}
+    save_json(summary, LOG_DIR / f"summary_{name}.json")
     return summary
 
 
-def select_best() -> dict:
-    """Pick, for each model, the seed with the lowest validation Frechet distance.
-
-    Copies the winner to the file names required by the brief:
-    ``checkpoints/workshop5/gan_vanilla_best.pt``, ``gan_wgan_best.pt`` (and
-    ``gan_cwgan_best.pt`` for the optional conditional model). Variant runs
-    (with a tag, e.g. the no-smoothing ablation) are not candidates. The test
-    set is not involved.
+def select_best() -> Dict[str, Dict]:
+    """Copy the best seed of each model (validation score) to ``gan_<model>_best.pt``.
 
     Returns:
-        dict: Selection summary (``runs/workshop5/selection.json``).
+        Dict[str, Dict]: Selected run per model.
     """
-    selection = {}
+    sel = {}
     for model in ("vanilla", "wgan", "cwgan"):
         cands = []
-        for f in sorted(RUNS_DIR.glob(f"summary_{model}_s*.json")):
+        for f in sorted(LOG_DIR.glob(f"summary_{model}_s*.json")):
             s = load_json(f)
-            cands.append({"run_name": s["run_name"], "seed": s["seed"],
-                          "best_epoch": s["best"]["epoch"], "val_fd": s["best"]["val_fd"]})
+            cands.append((s["best_val"]["score"], s["seed"], s))
         if not cands:
             continue
-        win = min(cands, key=lambda c: c["val_fd"])
-        shutil.copyfile(RUN_CKPT_DIR / f"{win['run_name']}.pt", CKPT_DIR / f"gan_{model}_best.pt")
-        selection[model] = {"selected": win, "candidates": cands}
-        print(f"{model:8s}: {win['run_name']} (val FD {win['val_fd']:.3f}) "
-              f"-> {CKPT_DIR / f'gan_{model}_best.pt'}")
-    save_json(selection, RUNS_DIR / "selection.json")
-    return selection
+        score, seed, s = max(cands, key=lambda c: c[0])
+        shutil.copy(CKPT_DIR / "runs" / f"{model}_s{seed}.pt", CKPT_DIR / f"gan_{model}_best.pt")
+        sel[model] = {"seed": seed, "score": score, "epoch": s["best_epoch"],
+                      "all": {c[1]: c[0] for c in cands}}
+        print(f"  best {model}: seed {seed} epoch {s['best_epoch']} val score {score:.3f}")
+    save_json(sel, LOG_DIR / "selection.json")
+    return sel
 
 
-def parse_args() -> argparse.Namespace:
-    """Command-line options."""
-    p = argparse.ArgumentParser(description="Train the Workshop 5 generative models")
-    p.add_argument("--model", choices=["vanilla", "wgan", "cwgan"], default="wgan")
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
-    p.add_argument("--batch-size", type=int, default=128)
-    p.add_argument("--eval-every", type=int, default=10)
-    p.add_argument("--label-smooth", type=float, default=0.9,
-                   help="real target of the vanilla GAN (1.0 = no smoothing)")
-    p.add_argument("--lr", type=float, default=None, help="override the learning rate")
-    p.add_argument("--tag", default="", help="variant tag added to the run name")
-    p.add_argument("--all", action="store_true",
-                   help="vanilla + WGAN-GP for 3 seeds, cWGAN-GP seed 42, the no-smoothing "
-                        "and lr = 1e-3 ablations, then the selection")
-    p.add_argument("--select-only", action="store_true", help="only redo the seed selection")
-    return p.parse_args()
+def main() -> None:
+    """Command-line entry point."""
+    ap = argparse.ArgumentParser(description="Workshop 5 adversarial-agent GAN training")
+    ap.add_argument("--model", choices=list(RUN_PLAN), default="wgan")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--epochs", type=int, default=100)
+    ap.add_argument("--all", action="store_true", help="every model / seed of the plan")
+    ap.add_argument("--select", action="store_true", help="only copy the best seeds")
+    ap.add_argument("--alpha", type=float, default=None, help="attack / stealth balance (default ALPHA)")
+    ap.add_argument("--victim", type=str, default=None, help="DQN checkpoint to attack (adaptive attacker)")
+    args = ap.parse_args()
+    (CKPT_DIR / "runs").mkdir(parents=True, exist_ok=True)
+    if args.select:
+        select_best()
+        return
+    if args.all:
+        for run in ("vanilla", "wgan"):
+            for seed in GAN_SEEDS:
+                train(run, seed, args.epochs)
+        for run in ("cwgan", "vanilla_nosmooth", "vanilla_highlr", "attack_only"):
+            train(run, 42, args.epochs)
+        select_best()
+    else:
+        train(args.model, args.seed, args.epochs, alpha=args.alpha, victim=args.victim)
 
 
 if __name__ == "__main__":
-    args = parse_args()
-    if args.select_only:
-        select_best()
-    elif args.all:
-        for m in ("vanilla", "wgan"):
-            for s in GAN_SEEDS:
-                train(m, s, epochs=args.epochs)
-        train("cwgan", 42, epochs=args.epochs)
-        train("vanilla", 42, epochs=args.epochs, label_smooth=1.0, tag="nosmooth")
-        train("vanilla", 42, epochs=args.epochs, tag="highlr", lr=1e-3)
-        select_best()
-    else:
-        train(args.model, args.seed, args.epochs, args.batch_size, args.eval_every,
-              args.label_smooth, args.tag, args.lr)
+    main()

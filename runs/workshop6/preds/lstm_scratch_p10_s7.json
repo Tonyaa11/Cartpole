@@ -1,0 +1,23 @@
+{
+  "name": "lstm_scratch_p10_s7",
+  "cfg": {
+    "init": "scratch",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 7,
+    "patients_frac": 0.1
+  },
+  "thr_f1": 0.9889415155740885,
+  "thr_sens90": 0.9824622869491577,
+  "val": {
+    "auroc": 0.996227036132364,
+    "auprc": 0.856334116695498
+  },
+  "train_time_s": 55.35451889038086,
+  "best_epoch": 20,
+  "n_train": 12869,
+  "pos_weight": 13.29888888888889,
+  "params": 53569
+}

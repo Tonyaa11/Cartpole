@@ -1,0 +1,12 @@
+{
+  "name": "w4_vae_scratch",
+  "kind": "W4 beta-VAE recon + KL (scratch init, normal rows)",
+  "thr_f1": 6.077735079682394,
+  "thr_sens90": 2.1748626232147217,
+  "val": {
+    "auroc": 0.9526938184184633,
+    "auprc": 0.3590922957028969
+  },
+  "train_time_s": 5.609537839889526,
+  "n_train": 123994
+}

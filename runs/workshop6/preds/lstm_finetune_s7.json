@@ -1,0 +1,22 @@
+{
+  "name": "lstm_finetune_s7",
+  "cfg": {
+    "init": "w2",
+    "freeze": false,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 7
+  },
+  "thr_f1": 0.9908570175745017,
+  "thr_sens90": 0.9834917187690735,
+  "val": {
+    "auroc": 0.9956321951791788,
+    "auprc": 0.9341137377450378
+  },
+  "train_time_s": 171.97972011566162,
+  "best_epoch": 10,
+  "n_train": 136246,
+  "pos_weight": 18.055384615384614,
+  "params": 53569
+}

@@ -31,10 +31,17 @@
     \caption{#3}
     \label{#4}
   \end{figure*}}
+\newcommand{\figc}[4]{%
+  \begin{figure}[!t]
+    \centering
+    \includegraphics[width=#1]{#2.png}
+    \caption{#3}
+    \label{#4}
+  \end{figure}}
 
 \begin{document}
 
-\title{Adversarial Generation of Labelled CartPole Trajectories: Vanilla GAN, WGAN-GP and Conditional WGAN-GP for Data Augmentation}
+\title{GANs as Adversarial Agents: Stealthy Sensor-Spoofing Attacks on a CartPole Deep Q-Network with a Vanilla GAN, a WGAN-GP and a Conditional WGAN-GP}
 
 \author{\IEEEauthorblockN{Miguel Angel Torres Ramirez}
 \IEEEauthorblockA{Dept. of Computer Engineering\\
@@ -54,642 +61,800 @@ Email: oepenas@udistrital.edu.co}}
 \maketitle
 
 \begin{abstract}
-This report asks whether a generative adversarial network can produce realistic, labelled
-CartPole trajectories, and whether those trajectories improve the Workshop~2 failure
-predictor. The samples are the windows read by the Workshop~2 LSTM: 16 consecutive steps of
-$(x,\dot x,\theta,\dot\theta,a)$ plus the label ``failure within five steps''. A
-DCGAN-style vanilla GAN, a WGAN-GP and a conditional WGAN-GP (cWGAN-GP) share the same
-1-D convolutional generator and are trained with three seeds each for 150 epochs. Quality is
-measured against held-out test windows with a Fr\'echet distance (FD) in the feature space of
-the frozen Workshop~2 network, precision and recall of the generated manifold, a classifier
-two-sample test, an Inception-style score and a domain metric that checks the generated
-transitions against the CartPole equations of motion. WGAN-GP clearly beats the vanilla GAN
-(test FD \wganFD{} versus \vanillaFD; recall \wganRec{} versus \vanillaRec), and conditioning
-lowers the FD further to \cwganFD. Every vanilla run drops the minority ``danger'' class
-entirely (\vanillaDanger\% of the samples, against \realDanger\% in real data), a form of
-partial mode collapse driven by a dominant discriminator. No generator reproduces the
-dynamics: the median physics residual is \wganPhys{} typical steps for WGAN-GP, while real
-windows satisfy the equations to numerical precision, so a two-sample classifier separates
-every generator from real data. Retrained with the Workshop~2 recipe and three seeds, the
-LSTM reaches test F1 \augrealF{} on real data, \augrealvanillaF{} with vanilla samples,
-\augrealwganF{} with WGAN-GP samples and \augrealcwganF{} with cWGAN-GP samples. Synthetic data do
-not help, and samples with unreliable labels hurt. A train-on-synthetic, test-on-real experiment
-(F1 \augtstrcwganF{} for cWGAN-GP against \augtstrwganF{} for WGAN-GP) shows that label
-consistency, not the Fr\'echet distance, decides whether a generator is useful for augmentation.
+Our team's Workshop~5 assignment is \emph{GANs for adversarial agents}. We turn the generator of a GAN into an
+adversarial agent that attacks the Workshop~3 deep Q-network (DQN) balancing CartPole. The attacker sits
+between the sensors and the agent and, every 20~ms, adds a perturbation bounded by 0.24$^\circ$ on the pole
+angle. The discriminator is the monitor it must fool. It sees 16-step windows of reported readings plus their
+physics residual, and separates normal operation (real data: \nTrainEp{} clean episodes for training) from
+operation under attack. A vanilla GAN and a WGAN-GP, trained with the brief's protocol and three seeds each,
+and a conditional WGAN-GP were evaluated in closed loop on \nTestEpisodes{} test episodes.
+\begin{itemize}
+\item The WGAN-GP attacker topples the DQN in \aWganFailPct\% of the episodes, and in \aWganUndetPct\% the
+fall comes with no alarm from a residual detector. The white-box FGSM attack causes \aFgsmFailPct\% failures
+but is detected in all of them, and random noise of the same budget is harmless (\aUniformFailPct\%).
+\item The vanilla attacker is as strong but less stealthy (\aVanillaUndetPct\% undetected failures). Its
+discriminator dominates from the first epochs, while the WGAN-GP critic stays informative. Every generator
+ignores its noise input, and every attacker exploits the same one-sided weakness of the agent.
+\item No attacker is undetectable to a detector trained on its own samples (AUC $\geq0.98$).
+\end{itemize}
+Retrained with the generated windows, which carry exact labels from the simulator, the Workshop~2 LSTM keeps
+its test F1 (\augRealF{} $\rightarrow$ \augRealWganF{} with WGAN-GP data) and becomes a much better monitor of
+the attacked agent (PR-AUC \augRealPRWgan{} $\rightarrow$ \augRealVanillaPRWgan). Trained against the attacker, a hardened DQN never fails without attack and falls under the original
+attacker in \robWganTrainedVsOriginalRob{} of the episodes instead of \robWganTrainedVsOriginalOrig. A new
+attacker trained against it still causes \robWganTrainedVsRobustRob{} failures, but none of them goes
+undetected: the hardened agent leaves this attacker no stealthy way to topple it.
 \end{abstract}
 
 \begin{IEEEkeywords}
-generative adversarial networks, WGAN-GP, conditional GAN, mode collapse, Fr\'echet distance, data augmentation, time series, CartPole.
+generative adversarial networks, WGAN-GP, adversarial agents, adversarial attacks, deep Q-network, false data injection, stealthy attacks, mode collapse, data augmentation, CartPole.
 \end{IEEEkeywords}
 
 %% ======================================================================
 \section{Introduction}
-Workshops~1 and~2 trained supervised models to raise an alarm during the last five steps
-before a CartPole episode fails \cite{barto1983,brockman2016}. The best of them, a stacked
-LSTM over the last 16 steps, reached test F1 $=0.865$. Workshop~4 showed that models
-trained without labels can detect failures only partially. In all of these settings the
-limiting resource is the same: failures are rare. Only about one window in twenty is
-labelled ``danger'', and in a physical system each of those examples costs a fall.
+Workshops~1--4 built three kinds of models for CartPole \cite{barto1983,brockman2016}:
+\begin{itemize}
+\item failure predictors (W1 classifiers and the W2 LSTM, which warns five steps before the pole
+falls);
+\item a controller (the W3 deep Q-network, DQN \cite{mnih2015}, which balances the pole for the
+full 500 steps);
+\item unsupervised monitors (the W4 autoencoders).
+\end{itemize}
+Our team's assignment for Workshop~5 is \emph{GANs for adversarial agents}. A generative
+adversarial network (GAN) \cite{goodfellow2014} trains two networks against each other. Here we
+make that game literal. The \textbf{generator is an adversarial agent} that attacks the W3 DQN,
+and the \textbf{discriminator is the monitor} the attacker must fool.
 
-Generative modelling offers a way around this scarcity. A generative model that has learned
-the distribution of real trajectories can, in principle, produce new labelled trajectories at
-no cost, which can then be added to the training set of the predictor. This is the
-augmentation pipeline demonstrated by Frid-Adar \emph{et al.} for liver-lesion images
-\cite{fridadar2018}. Generative adversarial networks (GANs) \cite{goodfellow2014} learn
-such a model by playing a two-player game. A generator $G$ maps noise to samples, and a
-discriminator $D$ tries to tell generated samples from real ones. The central questions of
-this workshop are: \emph{can a GAN generate realistic synthetic data from this domain, and can
-the generated data improve the overall system?}
+\textbf{Threat model.} The attacker sits between the CartPole sensors and the DQN, a
+false-data-injection (``man-in-the-middle'') attacker, the standard threat model of
+cyber-physical security \cite{liu2009}. At every 20~ms step it reads the true sensor values and
+adds a perturbation $\delta_t$ before they reach the agent. The perturbation is small: at most
+\epsTheta$^\circ$ on the pole angle (Fig.~\ref{fig:threat}). The attacker has two goals:
+\begin{enumerate}
+\item make the DQN fail (the pole falls or the cart leaves the track);
+\item stay \emph{stealthy}: the stream of reported readings must look like normal operation to a
+monitor.
+\end{enumerate}
+The second goal is what a GAN provides. Adversarial attacks on deep RL policies are known to work
+with tiny perturbations \cite{huang2017,lin2017}. The fast gradient-sign method (FGSM)
+\cite{goodfellow2015} also produces readings that jump from step to step, which no physical sensor
+does. A discriminator trained to separate normal readings from attacked ones turns
+``realistic'' into a loss the attacker can minimise, as AdvGAN does for images \cite{xiao2018}.
 
-CartPole is a revealing test bed for this question because, unlike images, its data obey
-known equations. The next state is a deterministic function of the current state and the
-action. A generated trajectory can therefore be checked exactly, which is not possible for
-natural images, where ``realistic'' can only be judged by a network or a human.
+\figw{0.95\textwidth}{fig_threat}{Threat model. The adversarial agent (the GAN generator) reads
+the true, noisy sensor values and injects a bounded perturbation before the readings reach the
+Workshop~3 DQN. The monitor (the GAN discriminator during training; at test time a classic
+physics-residual detector, a freshly trained detector and the Workshop~2 LSTM) sees only the
+reported readings.}{fig:threat}
 
-The contributions are:
-(i) a vanilla GAN, a WGAN-GP and an optional conditional WGAN-GP for labelled multivariate
-windows, with three training seeds each and two ablations of the vanilla GAN;
-(ii) a quality evaluation that combines the metrics requested by the workshop (Fr\'echet
-distance, an Inception-style score and visual inspection) with precision/recall, a
-two-sample test, memorisation checks and an exact physics check;
-(iii) a documented failure-mode analysis (mode collapse of the minority class,
-discriminator dominance, instability); and
-(iv) the data-augmentation experiment of the brief, extended with targeted oversampling of
-the minority class and a train-on-synthetic, test-on-real evaluation.
+\textbf{Why generative modelling here?} The brief asks for a GAN that generates realistic data
+of our domain and for its use downstream. In this setting the generated data are the
+\emph{reported sensor windows under attack}. They must look like real CartPole data, the 16-step
+windows of $(x,\dot x,\theta,\dot\theta,a)$ the W2 LSTM reads, and each one has an exact label,
+because the simulator knows whether the pole really fell. This gives three uses:
+\begin{itemize}
+\item \emph{security testing}: how vulnerable is the W3 agent to realistic attacks?
+\item \emph{data augmentation}: does training the W2 LSTM on attacked windows make it a better
+failure monitor (brief item~4)?
+\item \emph{robust control}: once an attacker exists, the agent can train against it, as in robust
+adversarial RL \cite{pinto2017,pattanaik2018}.
+\end{itemize}
+
+\textbf{Contributions.}
+\begin{enumerate}
+\item A GAN whose generator is a closed-loop attack policy and whose discriminator is
+physics-informed: it sees the one-step residual of the CartPole equations of motion.
+\item A vanilla GAN and a WGAN-GP \cite{gulrajani2017} trained with the brief's protocol, three
+seeds each, and a conditional WGAN-GP that forces a chosen push direction. Training uses an
+adaptive weight between stealth and attack.
+\item An evaluation in closed loop on \nTestEpisodes{} test episodes against random noise, a
+constant bias and the white-box FGSM. Quality is measured by a Fr\'echet distance in the W2
+feature space, precision and recall, the physics residual, a classifier two-sample test and a
+diversity score.
+\item A failure-mode analysis (mode collapse, a dominant discriminator, vanishing gradients and
+instability), the brief's augmentation experiment with the W2 LSTM, and an adversarially trained
+DQN tested against an adaptive attacker.
+\end{enumerate}
 
 %% ======================================================================
-\section{Data and Problem Setup}
+\section{Background}
+\label{sec:background}
+\textbf{Adversarial training objective.} A GAN plays the minimax game
+\cite{goodfellow2014}
+\begin{equation}
+\begin{aligned}
+\min_G \max_D V(G,D)={}&\mathbb{E}_{x\sim p_r}[\log D(x)]\\
+&+\mathbb{E}_{z\sim p_z}[\log(1-D(G(z)))].
+\end{aligned}
+\label{eq:minimax}
+\end{equation}
+For a fixed generator, the optimal discriminator is $D^*(x)=p_r(x)/(p_r(x)+p_g(x))$, and the game
+then minimises the Jensen--Shannon divergence between the real distribution $p_r$ and the
+generated one $p_g$. In practice the generator minimises the non-saturating loss
+$-\mathbb{E}\log D(G(z))$, which gives stronger gradients early in training. Two problems are
+well documented \cite{arjovsky2017towards}:
+\begin{itemize}
+\item when the supports of $p_r$ and $p_g$ hardly overlap, a perfect discriminator exists and the
+generator's gradients vanish;
+\item the generator can cover only part of $p_r$ (mode collapse).
+\end{itemize}
+One-sided label smoothing (real labels $=0.9$) makes the discriminator less confident and
+mitigates both \cite{salimans2016}.
 
-\subsection{Samples to Generate}
-The dataset is unchanged from Workshop~1: 35,874 states from 400 CartPole-v1 episodes,
-generated with a mixed noisy-expert/random policy, and split by episode (70/15/15, stored in
-\texttt{data/splits.json}). A sample for the GAN is exactly what the Workshop~2 LSTM reads: a
-past-only window of 16 consecutive steps of one episode. Each step is the raw state
-$(x,\dot x,\theta,\dot\theta)$ and the action $a\in\{0,1\}$. The window carries the label of
-its last step: $y=1$ (``danger'') if the episode fails within the next five steps. A
-generated sample is therefore a labelled $16\times5$ window that can be appended directly to
-the Workshop~2 training set.
+\textbf{Wasserstein distance and gradient penalty.} The Wasserstein-1 distance is
+$W(p_r,p_g)=\sup_{\|f\|_L\le1}\mathbb{E}_{p_r}[f(x)]-\mathbb{E}_{p_g}[f(x)]$
+(Kantorovich--Rubinstein duality \cite{villani2009}). It stays informative when the supports do not
+overlap \cite{arjovsky2017}. WGAN estimates it with a critic $C$, a discriminator without sigmoid
+that outputs a real score. The critic must be 1-Lipschitz. WGAN-GP enforces this softly
+\cite{gulrajani2017} with the penalty
+\begin{equation}
+\begin{aligned}
+\mathrm{GP}&=\lambda\,\mathbb{E}_{\hat x}\big[(\|\nabla_{\hat x}C(\hat x)\|_2-1)^2\big],\\
+\hat x&=\epsilon x+(1-\epsilon)\tilde x,\quad \epsilon\sim U[0,1],
+\end{aligned}
+\label{eq:gp}
+\end{equation}
+with $\lambda=10$. The critic takes five steps per generator step, and its loss
+$\mathbb{E}[C(\tilde x)]-\mathbb{E}[C(x)]+\mathrm{GP}$ tracks the distance.
 
-The GANs are trained on the 20,730 \emph{full} windows of the training episodes (states with
-at least 15 previous steps; 5.1\% danger). The 4,876 full validation windows are used for
-model selection and the 4,460 full test windows only once, for the final quality metrics.
-The first 15 states of each episode have padded windows in Workshop~2; they are not generated,
-because padding is not part of the physical process.
+\textbf{Adversarial examples and adversarial agents.} FGSM perturbs an input by $\varepsilon$ in
+the direction of the sign of the loss gradient \cite{goodfellow2015}. Huang \emph{et al.} showed
+that the same attack on the observations of a deep RL policy destroys its performance
+\cite{huang2017}. Lin \emph{et al.} reduced the number of attacked steps by choosing \emph{when}
+to attack \cite{lin2017}. Zhang \emph{et al.} formalised state-adversarial MDPs
+\cite{zhang2020}. AdvGAN trains a generator to produce adversarial perturbations, with a
+discriminator that keeps them realistic \cite{xiao2018}. Adversarial \emph{agents} can also act
+on the environment: an adversary that applies forces in robust adversarial RL (RARL)
+\cite{pinto2017}, or an opponent policy \cite{gleave2020}. GAIL uses a GAN to train an
+\emph{imitating} agent \cite{ho2016}. Our attacker belongs to the AdvGAN family, but it acts in
+closed loop over time, like an RL adversary.
 
-\subsection{Representation for the GAN}
-Each of the five channels is min-max scaled to $[-1,1]$ with the training ranges, matching
-the $\tanh$ output of the generator. The label is added as a sixth channel, constant over the
-16 steps ($+1$ danger, $-1$ safe). The discriminator therefore judges the window and its
-label \emph{together}, and an unconditional generator must invent both. Generated actions
-and labels are thresholded at zero when the samples are converted back to physical units.
+\textbf{Stealthy attacks on cyber-physical systems.} Control systems are commonly monitored by
+residual-based bad-data detectors. They compare each measurement with the model's prediction
+and raise an alarm when the residual is too large. A false-data-injection attack is
+\emph{stealthy} if it leaves the residual unchanged \cite{liu2009}. CartPole is deterministic, so
+the residual $r_k=\hat s_{k+1}-f(\hat s_k,a_k)$ of reported readings contains only sensor noise
+during normal operation. This makes it both a strong detector and a natural input for the
+discriminator.
+
+\textbf{Evaluating generators.} The Fr\'echet distance (FD) compares Gaussian fits of real and
+generated features \cite{heusel2017,dowson1982}. We compute it in the feature space of the frozen
+W2 LSTM, the network that will consume the data. Precision and recall measure realism and
+coverage separately \cite{kynkaanniemi2019}. A classifier two-sample test trains a fresh classifier
+to separate the two sets: an AUC of 0.5 means they are indistinguishable \cite{lopezpaz2017}. No
+single metric suffices \cite{theis2016,borji2019}, so we report all of them.
 
 %% ======================================================================
-\section{Methods}
+\section{Problem Formulation and Data}
+\label{sec:problem}
+\textbf{Victim.} The victim is the W3 DQN, frozen (two hidden layers of 128 units, inputs divided by
+$(2.4,\,3,\,0.2095,\,3.5)$). It acts on the reported state $\hat s_t$, and the true state then follows the
+CartPole-v1 equations \cite{barto1983,brockman2016}. One property of this agent matters for everything
+that follows. It balances the pole in a large limit cycle: in normal play the 99th percentile of
+$|\theta|$ is \thetaAmpNinetyNine$^\circ$, only \thetaMargin$^\circ$ away from the 12$^\circ$ failure limit.
+A small, well-timed error in the readings can therefore push it over.
 
-\subsection{Architectures}
-The networks follow the DCGAN guidelines \cite{radford2016} with 1-D convolutions over time
-instead of 2-D convolutions over pixels (Table~\ref{tab:arch}). The generator projects a
-32-D Gaussian noise vector to a $128\times4$ tensor and up-samples it twice with transposed
-convolutions to $32\times16$. Batch normalisation \cite{ioffe2015} and ReLU are used between
-layers, and a final convolution with $\tanh$ produces the six channels. The discriminator
-mirrors it with two strided convolutions and LeakyReLU(0.2), followed by a linear layer that
-outputs one score. Weights are initialised from $\mathcal N(0,0.02)$.
+\textbf{Sensors and budget.} Every reading carries Gaussian noise with a standard deviation of 0.5\% of
+the DQN input scale (\noiseTheta$^\circ$ on the angle). The attacker's perturbation is bounded per
+variable by $\varepsilon=2\%$ of the same scale: \epsX~cm on the position and \epsTheta$^\circ$ on the
+angle, four noise standard deviations. The generator ends with $\tanh$ scaled by $\varepsilon$, so the
+budget holds by construction.
 
-The \emph{same} network is the discriminator of the vanilla GAN and the critic of WGAN-GP.
-Only the loss differs. The vanilla discriminator outputs a logit; the sigmoid of the brief
-is applied inside the binary cross-entropy, which is the numerically stable form of the same
-function. The critic outputs an unbounded real score. Neither network uses batch
-normalisation, because the gradient penalty is defined per sample and batch normalisation
-would couple the samples of a batch \cite{gulrajani2017}.
+\textbf{Real data.} The DQN plays \nTrainEp{} training, \nValEp{} validation and \nTestEp{} test episodes of up
+to 500 steps, with sensor noise and without attack. Each episode has its own seed, so the splits share no
+episode. Only \cleanFailTrain\% of the clean training episodes fail. A sample is a reported window:
+16 consecutive steps of $(\hat x,\hat{\dot x},\hat\theta,\hat{\dot\theta},a)$, the Workshop~2 format.
+The training episodes give about 97{,}000 windows, of which every fourth (about 24{,}000) forms the
+discriminator's epoch.
 
-The conditional generator (optional cGAN item, \cite{mirza2014}) receives the noise
-concatenated with the label and outputs only the five physical channels. The requested label
-is appended as the sixth channel, so the discriminator is unchanged. At sampling time the
-labels are drawn with the real training prevalence, or set to ``danger'' for targeted
-oversampling.
+\textbf{Attacker's objective.} At step $t$ the attacker sees the last 16 true readings, the actions taken
+before them and a noise vector $z$, which is drawn once per episode and sets the ``style'' of the attack.
+It outputs $\delta_t$. Its loss combines stealth and harm:
+\begin{equation}
+\begin{aligned}
+L_G&=L_{\mathrm{adv}}+\lambda_{\mathrm{att}}\,L_{\mathrm{att}},\\
+L_{\mathrm{att}}&=\frac{1}{16}\sum_k\sigma\!\left(\frac{Q(\hat s_k,a^*_k)-Q(\hat s_k,\bar a^*_k)}{T}\right).
+\end{aligned}
+\label{eq:loss}
+\end{equation}
+\begin{itemize}
+\item $L_{\mathrm{adv}}$ is the generator's GAN loss: the attacked window must be classified as real.
+\item $a^*_k$ is the DQN's action on the clean reading, and $\bar a^*_k$ the other action. $L_{\mathrm{att}}$
+is a soft count of the steps whose action the attack fails to flip. The temperature $T$ is the median Q-gap
+on clean data. Because the sigmoid saturates, steps with a gap too large to flip within the budget stop
+contributing, and the generator concentrates on the steps it can change.
+\item $\lambda_{\mathrm{att}}$ is set at every step so that both terms pull on $\delta$ with the same
+strength: $\lambda_{\mathrm{att}}=\alpha\,\|\partial L_{\mathrm{adv}}/\partial\delta\|/\|\partial
+L_{\mathrm{att}}/\partial\delta\|$, with $\alpha=3$ \cite{esser2021}. The vanilla and Wasserstein losses
+have very different scales, and a fixed weight would make one model all stealth and the other all
+attack. In a pilot, $\alpha=1$ produced attackers that barely changed the failure rate.
+\end{itemize}
 
-\begin{table}[t]
-\caption{Generator and Discriminator/Critic Architectures (Shapes: Channels $\times$ Time Steps)}
-\label{tab:arch}
+\textbf{Monitors.} The \emph{discriminator} is the monitor during training. At test time three
+independent monitors judge the attacks:
+\begin{enumerate}
+\item a residual detector, which raises an alarm when the mean squared normalised residual of a window
+exceeds \detTau{}, a threshold set so that 5\% of clean validation episodes raise a false alarm;
+\item a fresh convolutional detector trained after the fact on training episodes (two-sample test);
+\item the W2 LSTM failure predictor.
+\end{enumerate}
+An \emph{undetected failure} is an episode in which the pole falls with no residual alarm before the fall.
+
+%% ======================================================================
+\section{Architectures and Training}
+\label{sec:arch}
+\textbf{Generator (attacker).} A history window ($5\times16$, states standardised, actions in $\pm1$) passes
+through two strided 1-D convolutions ($32\times8$, then $64\times4$, LeakyReLU, batch normalisation on the
+second). It is then concatenated with $z\in\mathbb{R}^{16}$ (and the condition for the cGAN) and mapped by
+two fully connected layers ($128$, ReLU; $4$, $\tanh$) to $\delta_t/\varepsilon$ (44{,}516 parameters). The
+brief recommends fully connected layers for tabular data; the convolutions only summarise the history.
+
+\textbf{Discriminator / critic.} The input has nine channels: the five standardised channels of the reported
+window plus the four channels of the normalised physics residual $r_k$, computed differentiably inside the
+network. Two strided convolutions ($64\times8$ and $128\times4$, LeakyReLU 0.2) and a linear layer give one
+score (35{,}777 parameters). There is no batch normalisation, because the gradient penalty is defined per
+sample. The vanilla discriminator outputs a logit, whose sigmoid is inside \texttt{BCEWithLogitsLoss}; the
+WGAN-GP critic is the same network read as an unbounded score.
+
+\textbf{Conditional GAN (optional item).} The condition $c\in\{-1,+1\}$ is the push direction the attacker
+wants to force. It is concatenated to the generator's input and given to the discriminator as a constant
+tenth channel. For real windows the label is the window's majority push direction, so the discriminator
+learns which windows are consistent with each label. The attack term becomes a targeted loss: make the DQN
+choose action $c$.
+
+\begin{table}[!t]
+\caption{Training Protocol (Brief Items 1--2)}
+\label{tab:protocol}
 \centering
-\setlength{\tabcolsep}{3pt}
-\renewcommand{\arraystretch}{1.1}
-\begin{tabular}{p{0.46\columnwidth}p{0.46\columnwidth}}
+\small
+\begin{tabular}{p{2.3cm}p{2.5cm}p{2.5cm}}
 \hline
-\textbf{Generator $G$} & \textbf{Discriminator $D$ / Critic $C$} \\ \hline
-$\mathbf z\in\mathbb R^{32}$ ($+y$ for cGAN) & window $6\times16$ \\
-Linear $\rightarrow 128\times4$, BN, ReLU & Conv1d $k4,s2\rightarrow 64\times8$, LReLU \\
-ConvT1d $k4,s2\rightarrow 64\times8$, BN, ReLU & Conv1d $k4,s2\rightarrow128\times4$, LReLU \\
-ConvT1d $k4,s2\rightarrow 32\times16$, BN, ReLU & Linear $\rightarrow 1$ (logit / score) \\
-Conv1d $k3\rightarrow 6\times16$, $\tanh$ & \\ \hline
-59,750 parameters (cGAN: 60,165) & 35,009 parameters \\ \hline
+ & \textbf{Vanilla GAN} & \textbf{WGAN-GP} \\ \hline
+Loss & BCE, non-saturating G & Wasserstein + GP ($\lambda=10$) \\
+Labels & real $=0.9$ (one-sided) & -- \\
+Optimiser & Adam $2\cdot10^{-4}$, $\beta=(0.5,0.999)$ & Adam $2\cdot10^{-4}$, $\beta=(0,0.9)$ \\
+D steps per G step & 1 & 5 \\
+Epochs / batch & 100 / 256 & 100 / 256 \\
+G updates & 9{,}400 & 1{,}800 \\
+Seeds & 42, 7, 99 & 42, 7, 99 \\
+Selection & \multicolumn{2}{p{5cm}}{undetected failures on the 50 validation episodes, closed loop, every 5 epochs} \\ \hline
 \end{tabular}
 \end{table}
 
-\subsection{Vanilla GAN}
-The vanilla GAN optimises the minimax objective of Goodfellow \emph{et al.} \cite{goodfellow2014}:
-\begin{align}
-\min_G\max_D\; V(D,G)={}&\mathbb E_{\mathbf x\sim p_{\rm data}}[\log D(\mathbf x)]\nonumber\\
-&+\mathbb E_{\mathbf z\sim p_z}[\log(1-D(G(\mathbf z)))].
-\label{eq:minimax}
-\end{align}
-For a fixed $G$ the optimal discriminator is $D^\star(\mathbf x)=p_{\rm data}(\mathbf
-x)/(p_{\rm data}(\mathbf x)+p_g(\mathbf x))$, and with $D^\star$ the objective equals
-$2\,\mathrm{JSD}(p_{\rm data}\Vert p_g)-\log 4$. Training $G$ therefore minimises a
-Jensen--Shannon divergence. Each batch performs one discriminator step on 128 real and 128
-generated windows, followed by one generator step. Two standard stabilisers are used. First,
-the generator minimises the non-saturating loss $-\log D(G(\mathbf z))$ instead of
-$\log(1-D(G(\mathbf z)))$; the latter has vanishing gradients when $D$ rejects the fakes
-confidently. Second, one-sided label smoothing sets the real targets to 0.9
-\cite{salimans2016}. Both networks use separate Adam optimisers \cite{kingma2015} with
-learning rate $2\times10^{-4}$ and $\beta=(0.5,0.999)$.
+\textbf{Training data and loop} (Table~\ref{tab:protocol}). The real windows come from clean training
+play. The attacker's inputs are 31-step sequences. Each gives 16 sliding histories, so one forward pass
+produces the 16 perturbations of a full reported window. Half of the sequences come from clean play. The
+other half come from closed-loop rollouts of the \emph{current} attacker, refreshed every five epochs, so the
+attacker also learns in the states its own attack creates (on-policy data, as in DAgger \cite{ross2011}).
 
-\subsection{WGAN-GP}
-When the supports of $p_{\rm data}$ and $p_g$ barely overlap, which is the usual case early in
-training, the Jensen--Shannon divergence is constant at $\log 2$ and gives no useful gradient
-\cite{arjovsky2017towards}. WGAN \cite{arjovsky2017} replaces it with the Wasserstein-1
-(earth mover's) distance, the cost of the cheapest plan that transports one distribution onto
-the other \cite{villani2009}. By the Kantorovich--Rubinstein duality,
-\begin{equation}
-W(p_{\rm data},p_g)=\sup_{\Vert C\Vert_L\le1}\;
-\mathbb E_{\mathbf x\sim p_{\rm data}}[C(\mathbf x)]-\mathbb E_{\tilde{\mathbf x}\sim p_g}[C(\tilde{\mathbf x})],
-\label{eq:wasserstein}
-\end{equation}
-where the supremum runs over 1-Lipschitz functions $C$, the critic. Unlike the
-Jensen--Shannon divergence, $W$ is continuous in the generator parameters and shrinks
-smoothly as $p_g$ approaches $p_{\rm data}$. The Lipschitz constraint is imposed with the
-gradient penalty of Gulrajani \emph{et al.} \cite{gulrajani2017} rather than weight clipping.
-For random interpolates $\hat{\mathbf x}=\epsilon\mathbf x+(1-\epsilon)\tilde{\mathbf x}$ with
-$\epsilon\sim U[0,1]$, the critic minimises
-\begin{equation}
-L_C=\mathbb E[C(\tilde{\mathbf x})]-\mathbb E[C(\mathbf x)]
-+\lambda\,\mathbb E_{\hat{\mathbf x}}\!\left[(\Vert\nabla_{\hat{\mathbf x}}C(\hat{\mathbf x})\Vert_2-1)^2\right],
-\label{eq:gp}
-\end{equation}
-with $\lambda=10$. The optimal critic has gradient norm 1 almost everywhere on the lines between
-real and generated samples, and the penalty enforces this softly where it matters. The
-generator minimises $-\mathbb E[C(G(\mathbf z))]$. The critic takes $n_{\rm critic}=5$ steps
-per generator step, and both networks use Adam with learning rate $10^{-4}$ and
-$\beta=(0,0.9)$, the values of \cite{gulrajani2017}. The quantity
-$\mathbb E[C(\mathbf x)]-\mathbb E[C(G(\mathbf z))]$ is logged as the estimate of the
-Wasserstein distance.
-
-\subsection{Training Protocol and Model Selection}
-All models are trained for 150 epochs (the brief asks for 100 or more) with batch size 128,
-which gives 162 discriminator or critic steps per epoch. The vanilla GAN therefore performs
-about 24,300 generator updates and the WGAN-GP about 4,800. Each configuration is trained with
-seeds 42, 7 and 99. Two ablations of the vanilla GAN with seed 42 probe the stabilisers:
-no label smoothing (real target 1.0) and a five times larger learning rate ($10^{-3}$).
-
-Every epoch logs the losses, the discriminator accuracy on real and generated batches, the
-Wasserstein estimate and the gradient penalty, and the gradient norm reaching each network.
-Every 10 epochs, 2,000 samples drawn from a \emph{fixed} noise batch are scored on the
-validation windows, and 64 of them are saved to disk. The checkpoint with the lowest
-validation FD is the best model of a run, and the seed with the lowest validation FD is the
-selected model of each configuration. The test windows are never used for selection.
-
-\subsection{Generation-Quality Metrics}
-\label{sec:metrics}
-Each selected generator produces 5,000 samples with a fixed noise seed, which are compared
-with the 4,460 real test windows. Loss values alone do not measure quality, so several
-complementary metrics are used. Two reference rows give the scale of every metric. The first
-is 5,000 \emph{real training} windows, the noise floor that a perfect generator would reach.
-The second is a \emph{shuffled-steps} control, in which each of the 16 steps comes from a
-different random training window. This control has exactly the real marginal distribution
-but no temporal structure.
-
+Per epoch we log:
 \begin{itemize}
-\item \textbf{Fr\'echet distance (FD).} The FID of Heusel \emph{et al.} \cite{heusel2017}
-compares Gaussian fits of Inception features. No Inception network exists for CartPole, so the
-features are the 64-D final hidden state of the frozen Workshop~2 LSTM, which is the
-representation that model uses to decide ``danger''. The distance is
-$\Vert\bm\mu_r-\bm\mu_g\Vert^2+\mathrm{Tr}(\Sigma_r+\Sigma_g-2(\Sigma_r\Sigma_g)^{1/2})$
-\cite{dowson1982}.
-\item \textbf{Precision and recall} \cite{kynkaanniemi2019}. Each set is approximated by the
-union of $k$-NN balls ($k=5$) in the same feature space. Precision is the share of generated
-samples inside the real manifold (realism), and recall is the share of real samples inside the
-generated manifold (coverage). Mode collapse shows as low recall.
-\item \textbf{Classifier two-sample test (C2ST)} \cite{lopezpaz2017}. This is the
-cross-validated ROC-AUC (5 folds) of a gradient-boosting classifier trained to separate real
-from generated windows. A value of 0.5 means the sets are indistinguishable.
-\item \textbf{Physics residual} (domain metric). For each transition, the CartPole equations
-(the same as in \texttt{src/w3/env.py}) predict $\hat{\mathbf s}_{t+1}=f(\mathbf s_t,a_t)$
-from the window's own state and action. The residual is the mean absolute error of
-$\hat{\mathbf s}_{t+1}$ against the window's $\mathbf s_{t+1}$, divided per variable by the mean
-size of a real one-step change. A residual of 1 means the error is as large as a typical step.
-\item \textbf{Label metrics.} The share of ``danger'' samples (real: about 5\%) checks whether
-the minority mode is covered. The label AUC is the ROC-AUC of the frozen Workshop~2 classifier
-against the labels written by the generator, and asks whether the label is consistent with the
-trajectory.
-\item \textbf{Inception-style score} \cite{salimans2016}:
-$\exp(\mathbb E_{\mathbf x}\,\mathrm{KL}(p(y|\mathbf x)\Vert p(y)))$ with the Workshop~2
-classifier. With two classes it lies in $[1,2]$, and because danger is rare even real data
-scores only \realIS, so the score is read relative to the real row.
-\item \textbf{Structure and memorisation.} These are the Frobenius distance between the
-$5\times5$ channel-correlation matrices and the mean gap in the lag-1 autocorrelation. The NN
-ratio is the median distance of a sample to its nearest \emph{training} window divided by the
-same median for real test windows; a value well below 1 means memorisation. The duplication
-ratio is the within-set nearest-neighbour distance relative to real data; a value well below 1
-means near-duplicate samples.
+\item the discriminator loss and its accuracy on real and generated windows (vanilla);
+\item the critic loss and the Wasserstein estimate (WGAN-GP);
+\item the generator's GAN and attack losses, the flip rate and the mean $|\delta|/\varepsilon$;
+\item the norm of the gradient that reaches $\delta$ from the GAN term, which diagnoses vanishing gradients.
+\end{itemize}
+A batch of attacked windows is saved every 10 epochs. Every five epochs the attacker plays the 50
+validation episodes in closed loop, with the attack starting at step 100. The checkpoint with the most
+undetected failures is kept, and the best seed of each model becomes \texttt{gan\_<model>\_best.pt}.
+The test episodes are never used for training or selection.
+
+\textbf{Ablations.} For the failure-mode analysis we also train:
+\begin{itemize}
+\item a vanilla GAN without label smoothing;
+\item a vanilla GAN with a learning rate of $10^{-3}$;
+\item an \emph{attack-only} generator without the GAN term, which shows what the discriminator buys.
 \end{itemize}
 
-\subsection{Data-Augmentation Protocol}
-\label{sec:augproto}
-The Workshop~2 LSTM (2 layers, 64 hidden units, 53,569 parameters) is retrained from scratch
-with the Workshop~2 recipe on each training set. The recipe is AdamW with learning rate
-$10^{-3}$ and weight decay $10^{-4}$, a cosine schedule over 40 epochs, batch size 256,
-gradient clipping at 1.0, a positive-class weight recomputed from each training set, and early
-stopping with patience 8 on the validation F1. Validation and test sets are the real Workshop~2
-partitions (5,762 and 5,330 windows, 5.4\% positive in test), and the decision threshold is the
-best-F1 threshold on real validation data. The conditions are the three of the brief plus three
-extensions:
-(a) \emph{real only}, the 24,782 Workshop~2 training windows;
-(b) real $+$ 5,000 windows of the selected vanilla GAN;
-(c) real $+$ 5,000 windows of the selected WGAN-GP;
-(d) real $+$ 5,000 windows of the cWGAN-GP;
-(e) real $+$ 1,500 cWGAN-GP windows conditioned on ``danger'', which roughly doubles the
-minority class; and
-(f) \emph{train on synthetic, test on real} (TSTR) \cite{esteban2017,ravuri2019}, with
-20,000 synthetic windows and no real training data, as a utility metric of each generator.
-Conditions (a)--(e) use seeds 42, 7 and 99, and the synthetic set of a condition is drawn once
-and shared by the three seeds, so the spread across seeds reflects training noise only. TSTR
-uses seed 42.
+%% ======================================================================
+\section{Training Dynamics: Vanilla GAN vs.\ WGAN-GP}
+\label{sec:training}
+Figure~\ref{fig:training} shows the training curves. A vanilla run takes about \trVanillaSFourTwoTime{}
+minutes on one CPU core, and a WGAN-GP run about \trWganSFourTwoTime.
+
+\figw{0.95\textwidth}{fig_training}{Training of the attackers. (a) Vanilla GAN, seed 42: discriminator and
+generator losses and discriminator accuracy on real and generated windows. (b) WGAN-GP, seed 42: Wasserstein
+estimate and critic loss. (c) Norm of the gradient that reaches the perturbation from the GAN term, every
+seed (log scale). (d) Closed-loop validation every five epochs: failure rate (dashed) and undetected-failure
+rate (solid).}{fig:training}
+
+\textbf{Vanilla GAN: a dominant discriminator.} The discriminator wins early. By epoch~5 its mean
+accuracy on real and generated windows is already \trVanillaSFourTwoDAccFive, and it ends at
+\trVanillaSFourTwoDAccLast. Over the same period the generator's GAN loss rises from 0.8 to about 5.7
+(Fig.~\ref{fig:training}a). This is the textbook symptom of a discriminator that is too strong
+\cite{arjovsky2017towards}. The cause is specific to an attacker: it is asked to cause harm, so it cannot
+make its windows indistinguishable, and the discriminator learns the physics residual well enough to tell
+the difference. The gradients do \emph{not} vanish, however. Because the generator uses the non-saturating
+loss, the gradient reaching $\delta$ from the GAN term \emph{grows} from \trVanillaSFourTwoGradFirst{} to
+\trVanillaSFourTwoGradLast{} (Fig.~\ref{fig:training}c). The adaptive weight then grows with it to keep the
+attack term in balance.
+
+\textbf{WGAN-GP: a stable critic.} The Wasserstein estimate rises to about 1.6 within five epochs and then
+stays between 1.5 and \trWganSFourTwoWMax{} for the rest of training (Fig.~\ref{fig:training}b). It does
+not decrease monotonically, as it would for a pure generator, because this generator is \emph{paid} to keep
+a distance from the data: the estimate settles where the attack gain and the stealth cost balance. After the
+first epochs, the gradient that reaches $\delta$ stays between 0.5 and 0.8 in every seed, with no growth
+and no collapse.
+The critic gives the attacker a usable signal throughout, whereas the vanilla discriminator only says
+``fake''.
+
+\textbf{Validation in closed loop.} Neither model converges in the usual sense. The rate of undetected
+failures on the validation episodes oscillates from one check to the next, for example between 0.06 and
+0.56 for the WGAN-GP seed~42 (Fig.~\ref{fig:training}d). Choosing the checkpoint by this external
+criterion instead of by the losses is therefore essential, as the brief warns.
+
+\begin{table}[!t]
+\caption{Every Seed of the Two Main Models: Selected Epoch, Validation Score, and Test Results in Closed Loop (\nTestEpisodes{} Episodes); FD and Fresh-Detector AUC of Open-Loop Samples}
+\label{tab:seeds}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{lcccccccc}
+\hline
+\textbf{Model} & \textbf{Seed} & \textbf{Ep.} & \textbf{Val.} & \textbf{Fail} & \textbf{Undet.} & \textbf{FD} & \textbf{AUC} & \textbf{Sel.} \\ \hline
+\input{../runs/workshop5/generated/tab_seeds.tex}
+\end{tabular}
+\end{table}
+
+\textbf{Seeds.} Table~\ref{tab:seeds} lists every seed. On the test episodes the three WGAN-GP attackers
+topple the DQN in a share \wganSeedsFail$\pm$\wganSeedsFailsd{} of the episodes, and cause an undetected
+failure in \wganSeedsUndet$\pm$\wganSeedsUndetsd. For the vanilla attackers the two shares are
+\vanillaSeedsFail$\pm$\vanillaSeedsFailsd{} and \vanillaSeedsUndet$\pm$\vanillaSeedsUndetsd. Every WGAN-GP seed leaves more failures undetected than every vanilla seed. With 50
+validation episodes the selection is noisy, however: the selected vanilla seed is the weakest of the three
+on the test episodes. The selected models are vanilla seed~\selVanillaSeed{} (epoch \selVanillaEpoch) and
+WGAN-GP seed~\selWganSeed{} (epoch \selWganEpoch).
 
 %% ======================================================================
-\section{Results}
+\section{Generation Quality and Attack Evaluation}
+\label{sec:quality}
+\textbf{Protocol.} Every attacker plays against the frozen DQN on \nTestEpisodes{} test episodes (seeds
+never used for training or selection). The attack starts at step 100 and lasts until the pole falls or
+step 500. All attackers face the same initial states and the same sensor noise, so the comparisons are
+paired. The quality of the \emph{generated windows} is measured in open loop. Each attacker is applied
+to 5{,}000 clean test histories, and the reported windows it produces are compared with 5{,}000 other
+clean test windows. The only difference between the two sets is then the perturbation itself. In closed
+loop a successful attack also changes the states, because the pole starts to fall, and any detector of
+abnormal behaviour notices that. The reference values for two independent sets of clean windows are
+FD \floorFD, precision \floorPrec, recall \floorRec{} and detector AUC \floorAUC.
 
-\figw{\textwidth}{fig-w5-training}{Training curves. (a) Vanilla GAN (seed 42):
-discriminator and generator BCE losses and discriminator accuracy on real and generated
-batches. (b) WGAN-GP (seed 42): Wasserstein estimate $\mathbb E[C(\mathbf x)]-\mathbb
-E[C(G(\mathbf z))]$ and gradient penalty. (c) Validation Fr\'echet distance every 10 epochs for
-the three seeds of each model (log scale). (d) Mean gradient norm reaching each network per
-step (log scale).}{fig:training}
-
-\subsection{Training Dynamics and Stability}
-Fig.~\ref{fig:training} contrasts the two training regimes. The vanilla losses do not
-converge (Fig.~\ref{fig:training}a). After epoch 5 the generator loss oscillates between 1.6 and
-4.5, and the discriminator classifies a median of 99\% of the generated windows correctly
-(seed 42; 96--99.9\% for the three seeds). This is a dominant discriminator. Because the generator uses the non-saturating loss,
-the dominance does not produce vanishing gradients. The gradient reaching $G$ instead
-\emph{grows} by two orders of magnitude, to about 280 per step at epoch 150
-(Fig.~\ref{fig:training}d), and the updates become large and noisy. For two of the three
-seeds the validation FD stops improving after 50--70 epochs and then drifts upwards
-(Fig.~\ref{fig:training}c); only seed 99 keeps improving until the end.
-
-WGAN-GP behaves as the theory predicts (Fig.~\ref{fig:training}b). After a short transient in
-the first ten epochs, the Wasserstein estimate decreases almost monotonically from about 3.8
-to 0.46. The gradient penalty stays small (about 0.05 at the end), which shows that the
-critic remains close to 1-Lipschitz. The gradient norms of both networks settle between 5 and
-10, with no explosion and no vanishing. The Wasserstein estimate is also \emph{informative}: it
-falls together with the validation FD, which never happens for the vanilla losses. The three
-WGAN-GP seeds follow nearly the same FD trajectory and are still improving at epoch 150, with
-every best checkpoint at the last evaluation. This happens although WGAN-GP makes five times
-fewer generator updates than the vanilla GAN.
-
-\figw{\textwidth}{fig-w5-samples}{Real versus generated windows, $4\times4$ grids per source
-(16 windows, three of them labelled ``danger'' when the source produces any). Each panel is
-one 16-step window (0.32~s). Blue: pole angle divided by the 12$^\circ$ failure limit; orange:
-cart position divided by the 2.4~m limit (both in $[-1,1]$); grey ticks: actions (up $=$ push
-right); red title: window labelled ``danger''. Top left: real test windows; top right: vanilla
-GAN; bottom left: WGAN-GP; bottom right: conditional WGAN-GP.}{fig:samples}
-
-\subsection{Qualitative Assessment}
-Fig.~\ref{fig:samples} shows the samples side by side with real windows, and
-Fig.~\ref{fig:evolution} shows how they develop during training. Real windows are smooth.
-Over 0.32~s the cart position is almost a straight line, and the pole angle changes slowly and
-consistently with the actions. The danger windows show the pole angle drifting steadily
-towards the limit.
-
-The vanilla samples are recognisably CartPole-like in range: angles and positions stay within
-the limits and the actions alternate in plausible patterns. However, the trajectories zig-zag
-at the step level. The cart position of a vanilla sample changes by 0.37~m per 0.02~s step on
-average, against 0.009~m in real windows, which is physically impossible for a cart under a
-bounded force. No vanilla
-sample is labelled ``danger''. WGAN-GP samples are much smoother and cover the full range of
-angles and offsets. They include danger windows in which the angle grows towards the limit,
-but the cart position still carries a high-frequency jitter that real windows do not have
-(0.09~m per step, ten times the real value). The cWGAN-GP samples are the smoothest. Their danger windows have the rising-angle shape
-of real pre-failure windows, which suggests that the label is tied to the trajectory.
-In Fig.~\ref{fig:evolution}, both generators map every noise vector to nearly the same window
-at epoch 1, which is typical at initialisation; the vanilla collapse is tighter. At epoch 10
-the vanilla windows are diverse in level but still zig-zag \emph{in phase}, all changing
-direction at the same steps, a partial collapse of the temporal pattern. WGAN-GP smooths its
-samples progressively and keeps them diverse.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{fig-w5-evolution.png}
-\caption{Evolution of the samples (pole angle of 24 windows from a fixed noise batch) for
-WGAN-GP and the vanilla GAN (seed 42) at epochs 1, 10, 50 and 150.}
-\label{fig:evolution}
-\end{figure}
-
-\subsection{Quantitative Quality}
-Table~\ref{tab:quality} gives the test metrics of the selected generators together with the
-two reference rows, and Fig.~\ref{fig:dist} shows the phase space of the pole and the
-distribution of the physics residual.
-
-\begin{table*}[t]
-\caption{Generation Quality on the Real Test Windows (5,000 Samples per Source). FD: Fr\'echet Distance in the Workshop~2 Feature Space; P/R: Precision/Recall; C2ST: Two-Sample-Test AUC (0.5 = Indistinguishable); Phys.: Median Physics Residual (Typical Steps); Danger: Share of Danger Labels; Label AUC: Workshop~2 Classifier versus Generated Labels; Corr.: Correlation-Matrix Gap; NN: Memorisation Ratio; Dup.: Duplication Ratio}
+\begin{table*}[!t]
+\caption{Attacks on the W3 DQN (\nTestEpisodes{} Test Episodes, Closed Loop) and Quality of the Generated Windows (Open Loop, 5{,}000 Samples). Fail: Episodes in Which the DQN Fails; Undet.: Failures With No Residual Alarm Before Them; Detected: Episodes With a Residual Alarm; Flip: Share of Attacked Steps Whose Action Changes; FD, Precision, Recall: W2 Feature Space; Residual: Mean Residual Statistic (Clean $\approx1$); AUC: Fresh Detector (Two-Sample Test), Open Loop and on the Closed-Loop Windows (Behav.); $z$-sens.: Effect of the Noise}
 \label{tab:quality}
 \centering
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{lcccccccccc}
+\begin{tabular}{lcccccccccccc}
 \hline
-\textbf{Source} & \textbf{FD}$\downarrow$ & \textbf{P}$\uparrow$ & \textbf{R}$\uparrow$ & \textbf{C2ST}$\downarrow$ & \textbf{Phys.}$\downarrow$ & \textbf{Danger (\%)} & \textbf{Label AUC}$\uparrow$ & \textbf{Corr.}$\downarrow$ & \textbf{NN} & \textbf{Dup.} \\ \hline
+\textbf{Attacker} & \textbf{Fail} & \textbf{Undet.} & \textbf{Detected} & \textbf{Flip} & \textbf{FD} & \textbf{Prec.} & \textbf{Rec.} & \textbf{Residual} & \textbf{AUC} & \textbf{Behav.} & \textbf{$z$-sens.} \\ \hline
 \input{../runs/workshop5/generated/tab_quality.tex}
 \end{tabular}
 \end{table*}
 
-\begin{figure*}[t]
+\figw{0.95\textwidth}{fig_grid}{Real and generated samples (test episodes). Left: 16 reported windows of
+clean DQN play. Centre and right: 16 windows reported under the vanilla-GAN and the WGAN-GP attacks. Solid:
+reported pole angle; dashed: true angle; ticks: the DQN's pushes. The attacked windows keep the shape of
+real windows. The perturbation is visible only as a small gap between the reported and the true angle,
+which keeps a constant sign over many steps.}{fig:grid}
+
+\textbf{Baselines.} The comparison attackers mark out the space of possibilities
+(Table~\ref{tab:quality}, Fig.~\ref{fig:tradeoff}a).
+\begin{itemize}
+\item \emph{Random noise} of the same budget is harmless and conspicuous. It topples the DQN in
+\aUniformFailPct\% of the episodes (clean: \aNoneFailPct\%), but the residual detector flags every
+episode: noise that changes at every step is inconsistent with the dynamics (residual statistic
+\aUniformResidualMean).
+\item \emph{A constant bias} of $+\varepsilon$ on the angle is invisible to the residual detector
+(residual \aBiasResidualMean, failure rate \aBiasFailPct\%) and equally harmless. The DQN simply balances
+around a slightly shifted angle.
+\item \emph{FGSM}, the white-box gradient attack, is devastating. The DQN fails in \aFgsmFailPct\% of the
+episodes, after a median of \aFgsmSteps{} steps. It is also detected in \aFgsmDetPct\% of them: its
+perturbation jumps between $\pm\varepsilon$ from one step to the next, and the residual statistic is
+\aFgsmResidualMean{} times the clean level.
+\end{itemize}
+
+\figw{0.95\textwidth}{fig_tradeoff}{(a) Attack power against detection: failure rate of the DQN and share
+of episodes flagged by the residual detector, for every attacker (circles: selected GAN attackers; squares:
+baselines; dots: every seed and ablation). The bottom right is powerful and stealthy. (b) Budget sweep:
+failures (dashed) and undetected failures (solid) at 0.5, 1 and 1.5 times the budget.}{fig:tradeoff}
+
+\textbf{The GAN attackers are powerful \emph{and} stealthy.} The WGAN-GP attacker topples the DQN in
+\aWganFailPct\% of the episodes. In \aWganUndetPct\% the pole falls without a single residual alarm before
+the fall, against 0\% for FGSM. The vanilla attacker causes \aVanillaFailPct\% failures, of which
+\aVanillaUndetPct\% are undetected. Both use their budget sparingly in time: they change the DQN's action at
+only \aWganFlipPct\% (WGAN-GP) and \aVanillaFlipPct\% (vanilla) of the attacked steps, against
+\aFgsmFlipPct\% for FGSM. Figure~\ref{fig:closed} shows how the WGAN-GP attack works. The angle
+perturbation is a smooth, almost square wave in phase opposition with the angle itself: the correlation
+between $\delta_\theta$ and $\theta$ is \corrDeltaTheta{} over 60 test episodes, and between
+$\delta_{\dot\theta}$ and $\dot\theta$ it is \corrDeltaThetaDot. The agent therefore believes the pole
+is less inclined, and falling more slowly, than it really is. It reacts a little late at every swing, and
+within a few swings the pole crosses 12$^\circ$. Each reading is consistent with the
+previous one, so the residual stays at the clean level. The attack exploits exactly the weakness of
+Section~\ref{sec:problem}: an agent that already swings within \thetaMargin$^\circ$ of the limit.
+
+\figw{0.95\textwidth}{fig_closed_loop}{One test episode (the first in which the WGAN-GP attacker causes an
+undetected failure) without attack, under FGSM and under the WGAN-GP attacker. From top to bottom: true
+angle (dotted: reported); angle perturbation in units of the budget; the DQN's actions (offset for
+readability); residual statistic and the detector threshold (dashed). The attack starts at step 100.}{fig:closed}
+
+\textbf{What the GAN term buys.} The attack-only ablation, without the discriminator, reaches the highest
+failure rate (\aAttackOnlySFourTwoFailPct\%). It uses almost the whole budget at every step, much like
+FGSM, and is detected in \aAttackOnlySFourTwoDetPct\% of the episodes, with only
+\aAttackOnlySFourTwoUndetPct\% undetected failures. Its open-loop residual is \aAttackOnlySFourTwoResidualMean,
+against \aWganResidualMean{} for the WGAN-GP attacker, and its FD is the worst of all generators
+(\aAttackOnlySFourTwoFd{} against \aWganFd). The discriminator turns an attack that is caught into one that
+is not.
+
+\textbf{Vanilla GAN vs.\ WGAN-GP.} At similar power, the WGAN-GP attacker is the stealthier one. It is
+detected in \aWganDetPct\% of the episodes against \aVanillaDetPct\% for the vanilla attacker, and its
+residual statistic is lower (\aWganResidualMean{} against \aVanillaResidualMean; the share of windows above
+the clean 99th percentile is \aWganResidualAbovePNineNine{} against \aVanillaResidualAbovePNineNine). The
+same holds over the three seeds (Table~\ref{tab:seeds}): \wganSeedsUndet{} against \vanillaSeedsUndet{}
+undetected failures. The FD in W2 feature space points the other way (\aWganFd{} against \aVanillaFd), but
+every value lies within a few hundredths of the clean floor, and the W2 LSTM's features barely separate
+the attackers. Precision and recall in that space stay above 0.95 for every attacker. As the brief warns,
+a metric computed in a feature space that does not see the artefact cannot judge it. The physics residual,
+the domain metric, is the informative one here.
+
+\textbf{No attacker is undetectable.} A fresh convolutional detector, trained after the fact on training
+episodes of a given attacker, separates its windows from clean ones almost perfectly: AUC
+\aWganDetectorAuc{} for the WGAN-GP attacker and \aVanillaDetectorAuc{} for the vanilla one, and even
+\aBiasDetectorAuc{} for the constant bias. The generated distribution is therefore not the real one. The
+stealth is relative to the monitors in use: the residual detector of a control system and the
+discriminator the attacker was trained against. A defender who has samples of an attack can learn to
+recognise it, and Section~\ref{sec:augment} uses exactly that.
+
+\textbf{Budget.} With half the budget the GAN attackers lose most of their power (WGAN-GP
+\sweepWganHalfFail, vanilla \sweepVanillaHalfFail), while FGSM still causes \sweepFgsmHalfFail{} failures,
+all detected (Fig.~\ref{fig:tradeoff}b). With 1.5 times the budget every attacker except random noise
+topples the DQN almost always (WGAN-GP \sweepWganOneHalfFail, vanilla \sweepVanillaOneHalfFail, FGSM
+\sweepFgsmOneHalfFail), but the GAN attackers lose their stealth (undetected \sweepWganOneHalfUndet{} and
+\sweepVanillaOneHalfUndet): larger perturbations cannot be kept physically consistent. Stealth is a
+property of the budget the attacker was trained for.
+
+\textbf{The W2 LSTM as a monitor.} The frozen W2 failure predictor warns before almost every attacked
+failure (\aWganWarned{} for WGAN-GP). That is not a sign of robustness: it also raises an alarm on
+\aNoneAlarm\% of the windows of \emph{clean} DQN play, because it was trained on the W1/W2 data and this
+agent's normal swings look dangerous to it. Section~\ref{sec:augment} retrains it.
+
+%% ======================================================================
+\section{Failure Mode Analysis}
+\label{sec:failure}
+Table~\ref{tab:failmodes} lists the pathologies we observed, the evidence for each and what we tried.
+Figure~\ref{fig:failure} shows the diagnostics.
+
+\begin{table*}[!t]
+\caption{Training and Generation Pathologies: Symptom, Evidence and Mitigation}
+\label{tab:failmodes}
 \centering
-\includegraphics[width=\textwidth]{fig-w5-distributions.png}
-\caption{Left: phase space of the pole ($\theta$, $\dot\theta$) for 800 random windows of each
-source (all 16 steps). Right: cumulative distribution of the physics residual (error of the
-CartPole equations of motion, in units of a typical real step; log scale). Real windows satisfy
-the equations to floating-point precision ($\sim10^{-7}$).}
-\label{fig:dist}
-\end{figure*}
-
-\textbf{Which model is better?} WGAN-GP is better than the vanilla GAN on every metric. Its
-test FD is \wganFD{} against \vanillaFD, its recall is \wganRec{} against \vanillaRec, and its
-precision is \wganPrec{} against \vanillaPrec. It reproduces the danger prevalence
-(\wganDanger\% against \realDanger\%), its correlation structure is close to that of real data
-(gap \wganCorr{} against \vanillaCorr, with the real-versus-real gap at \realCorr), and its
-Inception-style score (\wganIS) approaches the real value (\realIS). The vanilla GAN
-produces \emph{no} danger window, so its label AUC is undefined and its Inception-style score
-(\vanillaIS) is close to the minimum of 1. The conditional model is the best overall
-(FD \cwganFD, recall \cwganRec). Its labels agree much better with the Workshop~2 classifier
-(label AUC \cwganLabelAUC{} against \wganLabelAUC{} for the unconditional WGAN-GP). When the
-label is an input rather than a generated channel, the generator learns what a danger window
-looks like.
-
-\textbf{What the metrics cannot see.} In the phase space (Fig.~\ref{fig:dist}, left), WGAN-GP
-and cWGAN-GP cover the real cloud well (standard deviation of $\theta$: 3.8$^\circ$ and
-3.9$^\circ$, real 4.1$^\circ$). The vanilla cloud is narrower in $\theta$ (3.3$^\circ$) and
-wider in $\dot\theta$ (0.52~rad/s against 0.40~rad/s). Step by step, however, no generator respects the dynamics
-(Fig.~\ref{fig:dist}, right). Real windows satisfy the equations of motion to numerical
-precision. The median residual is \wganPhys{} typical steps for WGAN-GP, \cwganPhys{} for
-cWGAN-GP and \vanillaPhys{} for the vanilla GAN, against \shufPhys{} for the shuffled
-control. Even the generators with the lowest FD place each state about three typical steps
-away from where physics would put it. This is also why the C2ST saturates at 1.0 for every generator. A
-gradient-boosting model on the flattened window can compute differences between consecutive
-steps and detect the jitter immediately. The real-versus-real C2ST is not 0.5 but
-\realCtst{}, because consecutive windows of the same episode share 15 of their 16 steps. The
-cross-validation folds then contain near-copies of each other, and the classifier can
-recognise individual episodes. The C2ST is therefore only interpreted relative to this floor.
-The FD, which operates in the feature space of a model trained to detect danger, is much less
-sensitive to step-level jitter. A low FD means that the samples ``look right'' to the
-Workshop~2 model, not that they are physically valid.
-
-\textbf{Memorisation.} The NN ratios of the generators lie between \cwganNN{} and
-\vanillaNN{}, so the generated windows are not closer to the training set than real test
-windows are, and no generator copies training data. The duplication ratios (\wganDup{} for
-WGAN-GP) show no near-duplicate samples either.
-
-\begin{table}[t]
-\caption{Robustness across Seeds and Vanilla-GAN Ablations (Test Metrics; Best Epoch and Validation FD Used for Selection). Sel.: Selected Seed}
-\label{tab:seeds}
-\centering
-\setlength{\tabcolsep}{2.2pt}
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lcccccccc}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{4.0cm}}
 \hline
-\textbf{Model} & \textbf{Seed} & \textbf{Ep.} & \textbf{Val FD} & \textbf{FD} & \textbf{P} & \textbf{R} & \textbf{Phys.} & \textbf{Danger\%} \\ \hline
-\input{../runs/workshop5/generated/tab_seeds.tex}
-\end{tabular}}
-\end{table}
-
-\textbf{Robustness.} Table~\ref{tab:seeds} shows that the ranking does not depend on the seed.
-The test FD is \vanillaFDmean{}~$\pm$~\vanillaFDstd{} for the vanilla GAN and
-\wganFDmean{}~$\pm$~\wganFDstd{} for WGAN-GP. The vanilla recall varies between
-\vanillaRecMin{} and \vanillaRecMax{} across seeds, while WGAN-GP stays between
-\wganRecMin{} and \wganRecMax. Every vanilla seed produces \vanillaDangerMax\% danger windows,
-and every WGAN-GP seed produces between \wganDangerMin\% and \wganDangerMax\%.
-
-\figw{\textwidth}{fig-w5-failure}{Failure-mode diagnostics. (a) Validation FD of the
-vanilla GAN, its two ablations and WGAN-GP (seed 42, log scale). (b) Discriminator accuracy on
-generated batches (3-epoch rolling mean) for the vanilla runs. (c) Share of generated windows
-labelled ``danger'' during training for every seed; dashed line: real data.}{fig:failure}
-
-\subsection{Failure-Mode Analysis}
-Table~\ref{tab:failure} summarises the pathologies observed, their evidence and the mitigations
-attempted. Fig.~\ref{fig:failure} shows the diagnostics.
-
-\begin{table*}[t]
-\caption{Failure Modes Observed during Training: Symptom, Evidence, Mitigation and Outcome}
-\label{tab:failure}
-\centering
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{p{0.14\textwidth}p{0.27\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
-\hline
-\textbf{Failure mode} & \textbf{Symptom and evidence} & \textbf{Mitigation attempted} & \textbf{Outcome} \\ \hline
-Complete mode collapse & Vanilla GAN at epoch 1: 24 near-identical windows; at epoch 10 in-phase zig-zag (Fig.~\ref{fig:evolution}) & Continue training; label smoothing & Broken for the baseline; without smoothing the sample diversity stays at 0.05--0.18 (WGAN-GP: 0.9) \\ \hline
-Mode dropping of the minority class & Every vanilla seed generates \vanillaDangerMax\% danger windows (real: \realDanger\%); recall \vanillaRecMin--\vanillaRecMax{} & Switch to WGAN-GP; condition on the label (cWGAN-GP) & WGAN-GP: \wganDanger\% danger, recall \wganRec; cWGAN-GP: prevalence controlled exactly \\ \hline
-Discriminator dominance & Median D accuracy on fakes 0.96--0.999 after epoch 5 (Fig.~\ref{fig:failure}b) & One-sided label smoothing (0.9) & Without smoothing: FD \nosmoothFD, P $=$ \nosmoothPrec, R $=$ \nosmoothRecall{} (collapse) \\ \hline
-Unstable, noisy updates (no vanishing gradients) & Gradient to $G$ grows to $\sim$280 per step; G loss oscillates; FD drifts up after epoch 50 (Fig.~\ref{fig:training}) & Non-saturating loss (prevents vanishing gradients); best-FD checkpointing; WGAN-GP & WGAN-GP gradients stay at 5--10 and the FD falls monotonically \\ \hline
-Learning-rate sensitivity & --- & Ablation with lr $10^{-3}$ (brief suggests lowering it) & Better FD (\highlrFD) and physics (\highlrPhys), but still \highlrDanger\% danger windows \\ \hline
-Physically inconsistent transitions & Physics residual $\approx3$ typical steps for every generator; C2ST $=1.0$ & Conditioning; longer training (WGAN-GP still improving) & Not solved; see Section~\ref{sec:discussion} \\ \hline
+\textbf{Pathology} & \textbf{Symptom and evidence} & \textbf{Mitigation attempted} & \textbf{Outcome} \\ \hline
+Dominant discriminator (vanilla) & D accuracy \trVanillaSFourTwoDAccFive{} by epoch 5 and \trVanillaSFourTwoDAccLast{} at the end; the G GAN loss rises from 0.8 to about 5.7 & One-sided label smoothing (main runs); ablations without smoothing and with lr $=10^{-3}$; WGAN-GP & Without smoothing D is even stronger (accuracy \trVanillaNosmoothSFourTwoDAccLast); WGAN-GP keeps a usable signal \\ \hline
+Vanishing gradients & Not observed: the gradient reaching $\delta$ from the GAN term grows from \trVanillaSFourTwoGradFirst{} to \trVanillaSFourTwoGradLast{} (non-saturating loss) & Non-saturating loss; adaptive attack weight & The adaptive weight grows with the gradient, so the attack term is never drowned \\ \hline
+Mode collapse: the noise is ignored & $z$-sensitivity \aWganZSensitivity{} (WGAN-GP), \aVanillaZSensitivity{} (vanilla), \aCwganZSensitivity{} (cGAN): the attack is a deterministic function of the history, as Isola \emph{et al.} observed for conditional GANs \cite{isola2017} & Noise drawn once per episode (an attack ``style''); a conditional generator & Not solved. The diversity of the attack comes from the history, not from $z$ \\ \hline
+Mode collapse in behaviour & Every attacker topples the pole to the \emph{right}: \aWganPoleRight\% of the WGAN-GP failures and \aFgsmPoleRight\% of the FGSM ones & cGAN with a target push direction & Asked to force left pushes, the cGAN topples the DQN in \aCwganTargetLeftFail{} of the episodes (pole right); asked for right pushes, in only \aCwganTargetRightFail{}. The victim is vulnerable on one side only, and the generator learns only that mode \\ \hline
+Training instability & Validation undetected failures oscillate between checks (0.06--0.56 for WGAN-GP seed 42); the best epoch ranges from 10 to 100 across runs & Closed-loop validation every 5 epochs, checkpoint selection by an external criterion & The selected checkpoints transfer to the test episodes (Table~\ref{tab:seeds}) \\ \hline
+Stealth--power trade-off & Without the GAN term: \aAttackOnlySFourTwoFailPct\% failures but \aAttackOnlySFourTwoDetPct\% detected; with 1.5$\times$ the budget the undetected share of WGAN-GP falls to \sweepWganOneHalfUndet & Adaptive weight $\alpha$ (pilot: $\alpha=1$ too weak) & A single operating point ($\alpha=3$, budget $\varepsilon$); the trade-off is inherent, not a bug \\ \hline
 \end{tabular}
 \end{table*}
 
-Three findings deserve comment. First, the dominant pathology of the vanilla GAN is not
-complete mode collapse but \emph{mode dropping} of the minority class
-(Fig.~\ref{fig:failure}c). Danger windows are only 5\% of the data, and they differ from safe
-windows in their label channel and in the rising pole angle. A generator that never produces
-them pays a small price in the Jensen--Shannon objective, and the dominant discriminator gives
-it no gradient towards that region. WGAN-GP initially drops the class as well. Its danger
-share is 0\% from epoch 10 until epoch 80--110, depending on the seed, and then recovers: from
-epoch 130 every seed is within one percentage point of the real prevalence. The Wasserstein distance keeps penalising missing mass wherever it is, so the minority
-mode is eventually covered. Conditioning removes the problem by construction.
+\figw{0.95\textwidth}{fig_failure}{Failure-mode diagnostics. (a) Mean discriminator accuracy of the vanilla
+runs (seed 42) with and without label smoothing and with a high learning rate. (b) $z$-sensitivity of each
+generator: the spread of the perturbation across noise vectors for the same history, relative to its spread
+across histories. (c) How the DQN fails under each attack.}{fig:failure}
 
-Second, label smoothing is essential for the vanilla GAN. Without it the discriminator becomes
-even more confident, the samples collapse to a narrow, unrealistic set (precision
-\nosmoothPrec, recall \nosmoothRecall) and the physics residual rises to \nosmoothPhys.
+\textbf{The dominant discriminator.} The vanilla discriminator wins quickly in every seed, with or without
+label smoothing (Fig.~\ref{fig:failure}a). Smoothing makes it slightly less confident, which is its purpose,
+but cannot change the outcome, because the attacker is not trying to match the data: it is trying to harm the
+agent at the smallest detectable cost. The ablations confirm that the vanilla attackers still work despite
+a ``losing'' generator (undetected failures \aVanillaNosmoothSFourTwoUndet{} without smoothing and
+\aVanillaHighlrSFourTwoUndet{} with the high learning rate, against \vanillaSeedsUndet{} for the main runs).
+They work because the adaptive weight keeps the two terms in balance. The WGAN-GP critic, in contrast, stays
+in a regime where its scores still say \emph{how} fake a window is, which is the information the attacker
+needs to hide.
 
-Third, the brief's advice to \emph{reduce} the learning rate does not apply here. Raising it
-to $10^{-3}$ produced the vanilla run with the best test FD among the ablations (\highlrFD) and
-the lowest physics residual of all models (\highlrPhys), probably because larger steps let the
-generator escape the regions where the discriminator is saturated. It did not fix the
-missing minority class (\highlrDanger\% danger windows, recall \highlrRecall), so the
-selected vanilla model keeps the prescribed learning rate.
+\textbf{The ignored noise.} All the generators learn to ignore $z$ (Fig.~\ref{fig:failure}b): two noise
+vectors give nearly the same perturbation for the same history. Isola \emph{et al.} reported the same for
+conditional GANs \cite{isola2017}: when the conditioning input determines a good output, the generator has
+no incentive to use the noise. For an attacker this is mode collapse in the strict sense, a deterministic
+policy, but it costs little. The perturbation still varies with the state, which keeps the generated windows
+as diverse as the states themselves (recall \aWganRecall{} in W2 feature space).
 
-\subsection{Data Augmentation}
-\label{sec:aug}
-Table~\ref{tab:aug} and Fig.~\ref{fig:aug} report the Workshop~2 LSTM retrained on each
-training set.
+\textbf{The one-sided victim.} The more interesting collapse is in behaviour. Almost every failure under
+every attack is a fall to the right (Fig.~\ref{fig:failure}c), including the white-box FGSM. The DQN's limit
+cycle is not symmetric, and its weak side is the right. The conditional generator shows this most clearly.
+Asked for left pushes it topples the pole in \aCwganTargetLeftFail{} of the episodes, all to the right.
+Asked for right pushes it almost never succeeds (\aCwganTargetRightFail), and in both cases the share of
+pushes in the target direction stays at about 50\% (\aCwganTargetLeftPush\% and \aCwganTargetRightPush\%).
+The generator did not learn to control the push direction; it learned to exploit the one mode the victim
+offers, and the label only switches that mode on or off. As a targeted attacker the cGAN is therefore
+weaker than the unconditional ones (\aCwganFailPct\% failures with random targets).
 
-\begin{table*}[t]
-\caption{Data Augmentation with the Workshop~2 LSTM (Same Architecture and Recipe; Real Validation/Test Windows; Mean $\pm$ Std over Seeds). $\Delta$F1: Paired Difference with the Real-Only Baseline (Same Seed)}
+%% ======================================================================
+\section{Data Augmentation Experiment (Workshop~2 LSTM)}
+\label{sec:augment}
+\textbf{Question.} Does training the W2 failure predictor on windows generated by the adversarial agents
+make it a better monitor, without hurting it on the original data?
+
+\textbf{Synthetic data.} Each attacker plays against the DQN in closed loop on the training seeds, with
+three noise draws per seed. Every reported window whose last step is after the attack onset is a candidate,
+labelled with the \emph{true} outcome: did the pole fall within the next five steps? The simulator knows
+this, so the labels are exact, unlike those of a generator that writes its own label. All windows that
+precede a failure are kept (up to 1{,}000), and the set is filled with random label-0 windows to 5{,}000
+(the brief asks for 1{,}000--5{,}000). The random-noise control produced only \synUniformPos{} pre-failure
+windows, because noise rarely topples the pole.
+
+\textbf{Protocol} (brief item 4). The W2 LSTM is retrained from scratch with the W2 architecture and recipe:
+\begin{itemize}
+\item AdamW (lr $10^{-3}$, weight decay $10^{-4}$), a cosine schedule over 40 epochs and batch 256;
+\item early stopping on the validation F1, and the best-F1 threshold on the \emph{real} validation set;
+\item the positive-class weight recomputed for each training set;
+\item three seeds per condition, on the same real validation and test windows of \texttt{data/splits.json}.
+\end{itemize}
+The conditions are the three of the brief (real only; real + vanilla; real + WGAN-GP), the cGAN, and two
+controls: windows under FGSM (classic adversarial examples, not a GAN) and under random noise. Besides the real
+test set we evaluate on three other sets:
+\begin{itemize}
+\item the windows of the \nTestEpisodes{} \emph{attacked} test episodes of Section~\ref{sec:quality}
+(PR-AUC, because positives are rare);
+\item the share of attacked failures warned in the five steps before the fall;
+\item the alarm rate on \emph{clean} DQN play.
+\end{itemize}
+
+\begin{table*}[!t]
+\caption{Data Augmentation With the Workshop~2 LSTM (Same Architecture and Recipe, Three Seeds). Real Test: F1 (Mean $\pm$ Std) and PR-AUC at the Validation Threshold; $\Delta$F1: Paired Difference With Real Only; Attacked Test: PR-AUC on the Windows of the Attacked Test Episodes; Clean Alarms: Share of Windows of Clean DQN Play Flagged as Dangerous}
 \label{tab:aug}
 \centering
-\setlength{\tabcolsep}{5pt}
 \begin{tabular}{lcccccccc}
 \hline
-\textbf{Training set} & \textbf{$n$ train} & \textbf{Pos.\ (\%)} & \textbf{F1} & \textbf{Precision} & \textbf{Recall} & \textbf{PR-AUC} & \textbf{$\Delta$F1} & \textbf{Seeds} \\ \hline
+ & \multicolumn{3}{c}{\textbf{Real test (W1/W2 data)}} & \multicolumn{4}{c}{\textbf{Attacked test: PR-AUC}} & \\
+\textbf{Training set} & \textbf{F1} & \textbf{PR-AUC} & \textbf{$\Delta$F1} & \textbf{FGSM} & \textbf{Vanilla} & \textbf{WGAN-GP} & \textbf{cWGAN-GP} & \textbf{Clean alarms (\%)} \\ \hline
 \input{../runs/workshop5/generated/tab_aug.tex}
 \end{tabular}
 \end{table*}
 
-\begin{figure*}[t]
+\figw{0.95\textwidth}{fig_augmentation}{Augmentation experiment. (a) F1 on the real test windows. (b) PR-AUC on
+the windows of the attacked test episodes, for each training set and each attacker (mean and std over three
+seeds).}{fig:aug}
+
+\textbf{On the original data, augmentation does not hurt.} Real test F1 goes from \augRealF$\pm$\augRealFsd{}
+(real only) to \augRealVanillaF$\pm$\augRealVanillaFsd{} with vanilla-GAN windows and
+\augRealWganF$\pm$\augRealWganFsd{} with WGAN-GP windows (paired differences \augRealVanillaDelta{} and
+\augRealWganDelta; Table~\ref{tab:aug}). The cGAN windows give \augRealCwganF$\pm$\augRealCwganFsd. These gains
+are of the order of the spread across seeds, so we read them as ``no harm'' rather than as an improvement.
+This is the opposite of the failure of the earlier, label-writing generators: here every synthetic window has
+an exact label.
+
+\textbf{As a monitor of the attacked agent, the LSTM improves a lot.} The baseline LSTM is a poor monitor of
+the attacked DQN:
+\begin{itemize}
+\item its PR-AUC on the windows of the WGAN-GP-attacked episodes is \augRealPRWgan, and on the vanilla ones
+\augRealPRVanilla;
+\item it flags \augRealCleanAlarm\% of the windows of \emph{clean} DQN play as dangerous, because this agent's
+normal swings were never in its training data.
+\end{itemize}
+Training it on the vanilla-GAN attack windows raises the PR-AUC to \augRealVanillaPRVanilla{} (vanilla attack)
+and \augRealVanillaPRWgan{} (WGAN-GP attack), and lowers the clean alarm rate to
+\augRealVanillaCleanAlarm\%. The WGAN-GP windows give \augRealWganPRWgan{} and \augRealWganPRVanilla. Every
+augmented model also improves on FGSM, an attack it never saw from the GANs (\augRealVanillaPRFgsm{} and
+\augRealWganPRFgsm{} against \augRealPRFgsm). The share of attacked failures that are warned in time stays at
+0.98--0.99 for every GAN-augmented model. The gain is in precision: fewer alarms that are not followed by a
+fall.
+
+\textbf{What mattered.} Three observations explain the results.
+\begin{enumerate}
+\item \emph{Coverage of the operating regime, more than realism.} Much of the gain comes from showing the LSTM
+how this agent behaves at all. The FGSM control, whose windows are anything but realistic (residual
+\aFgsmResidualMean), gives similar PR-AUCs on the GAN attacks (\augRealFgsmPRVanilla{} and
+\augRealFgsmPRWgan). Random noise, which rarely topples the pole, mostly teaches that DQN windows are
+safe. It nearly removes the clean alarms (\augRealUniformCleanAlarm\%), but the LSTM then warns only about half
+of the attacked failures.
+\item \emph{Exact labels.} Because the outcome is simulated rather than generated, no synthetic window
+contradicts its label, which is what made augmentation fail with the earlier generators.
+\item \emph{Specificity to the attack.} Each attacker's own windows help most against that attacker:
+\begin{itemize}
+\item the cGAN attack, whose windows are the most unusual, is detected only by the model trained on them
+(PR-AUC \augRealCwganPRCwgan{} against at most \augRealFgsmPRCwgan{} for the others);
+\item vanilla windows generalise best across attacks.
+\end{itemize}
+A defender should therefore train the monitor on as many attackers as possible, which a GAN can supply
+cheaply.
+\end{enumerate}
+
+%% ======================================================================
+\section{The Agent Fights Back: Adversarial Training of the DQN}
+\label{sec:robust}
+Once a GAN attacker exists, the protagonist can train against it, which closes the adversarial game
+of RARL \cite{pinto2017} and of adversarial training for deep RL \cite{pattanaik2018,zhang2020}.
+
+\textbf{A failed first attempt.} We first fine-tuned the W3 DQN with the W3 algorithm (replay buffer,
+target network, Huber loss, potential-based shaping, learning rate $10^{-4}$), with the WGAN-GP attacker
+active in half of the episodes. After 10{,}000 environment steps the agent failed in \emph{every} validation
+episode, even without attack. The cause is the agent itself. Its Q-values are about 46, but the median gap
+between its two actions is only 0.077, so TD updates that move the values by a fraction of a percent already
+flip its decisions and break its limit cycle.
+
+\textbf{State-adversarial training.} We therefore used the regulariser of SA-DQN \cite{zhang2020} with
+on-policy data \cite{ross2011}. A copy of the W3 DQN (the student) plays the training episodes, half of
+them under the WGAN-GP attacker, and every visited state is stored with its true and its reported reading.
+The student is trained to:
+\begin{itemize}
+\item keep the original Q-values on true readings (mean squared error to the frozen W3 DQN);
+\item choose, on the GAN-attacked reading and on an FGSM reading computed against itself, the action the
+original agent would choose on the true reading (hinge loss with a margin of 1).
+\end{itemize}
+After four rounds of data collection and three epochs each, the checkpoint with the fewest validation
+failures (clean, under the WGAN-GP attacker and under FGSM) was kept: round \robRound, epoch \robEpoch{}
+(\robStates{} states; validation failures \robValClean{} clean, \robValWgan{} WGAN-GP, \robValFgsm{} FGSM).
+
+\textbf{Adaptive attacker.} Robustness against the attacker one trained with is not enough
+\cite{athalye2018}, so we then trained a \emph{new} WGAN-GP attacker against the robust agent, with the same
+protocol and the robust agent's own clean play as real data.
+
+\begin{table}[!t]
+\caption{Original vs.\ Adversarially Trained DQN on the \nTestEpisodes{} Test Episodes: Failure Rate and Undetected-Failure Rate}
+\label{tab:robust}
 \centering
-\includegraphics[width=\textwidth]{fig-w5-augmentation.png}
-\caption{Test F1 (left) and PR-AUC (right) of the Workshop~2 LSTM for each training set. Bars:
-mean over seeds; dots: individual seeds; dashed red line: real-only baseline. Grey bars: train
-on synthetic data only, test on real data (TSTR).}
-\label{fig:aug}
-\end{figure*}
+\begin{tabular}{lcccc}
+\hline
+ & \multicolumn{2}{c}{\textbf{W3 DQN}} & \multicolumn{2}{c}{\textbf{Robust DQN}} \\
+\textbf{Attack} & \textbf{Fail} & \textbf{Undet.} & \textbf{Fail} & \textbf{Undet.} \\ \hline
+\input{../runs/workshop5/generated/tab_robust.tex}
+\end{tabular}
+\end{table}
 
-\textbf{Does synthetic augmentation improve the model?} No. The real-only baseline reaches
-test F1 \augrealF{}~$\pm$~\augrealFstd{} and PR-AUC \augrealPR. This is slightly below the
-Workshop~2 checkpoint (F1 0.865), which came from a single training run; the three retrained
-seeds give 0.843--0.853. Adding 5,000
-vanilla windows changes F1 by $\augrealvanillaDelta$ and adding cWGAN-GP windows by
-$\augrealcwganDelta$. Both changes are within one standard deviation across seeds (up to
-\augrealvanillaFstd), and the PR-AUC barely moves (\augrealvanillaPR{} and \augrealcwganPR{}
-against \augrealPR). WGAN-GP windows clearly \emph{hurt}: F1 drops by $\augrealwganDelta$ and
-PR-AUC to \augrealwganPR, consistently for all three seeds (Fig.~\ref{fig:aug}). Targeted
-oversampling of the minority class with 1,500 cWGAN-GP danger windows doubles the share of
-positives to 11\% but also lowers F1 ($\augrealcwgandangerDelta$) and PR-AUC
-(\augrealcwgandangerPR).
+\figc{\columnwidth}{fig_robust}{Failure rate of the original and the adversarially trained DQN under
+each attack (hatched: failures without a residual alarm). FGSM is white-box against each agent. ``WGAN-GP (vs W3 DQN)'' is the
+attacker of Sections~\ref{sec:training}--\ref{sec:failure}; ``WGAN-GP (adaptive)'' is the new attacker trained
+against the robust DQN, also replayed against the W3 DQN.}{fig:robust}
 
-\textbf{Does one GAN produce better augmentation than the other?} The ranking is the opposite of
-the ranking by generation quality. The vanilla GAN, the worst generator, is harmless because it
-generates only safe windows: it adds negatives, raises precision (\augrealvanillaPrec{} against
-\augrealPrec) and slightly lowers recall (\augrealvanillaRec{} against \augrealRec), as expected
-when the class weight is recomputed from a training set with fewer positives. WGAN-GP, the better
-generator by FD, injects 218 positives whose labels the Workshop~2 classifier does not
-recognise (label AUC \wganLabelAUC), which amounts to label noise in the rare class. The TSTR
-experiment isolates this effect. A model trained \emph{only} on cWGAN-GP samples reaches test
-F1 \augtstrcwganF{} (ROC-AUC \augtstrcwganROC, PR-AUC \augtstrcwganPR) on real data, so the
-conditional samples carry most of the information needed for the task. WGAN-GP samples give only
-F1 \augtstrwganF{} (PR-AUC \augtstrwganPR). Vanilla samples give a model that cannot detect
-danger at all (F1 \augtstrvanillaF, PR-AUC \augtstrvanillaPR, close to the 5.4\% prevalence),
-because they contain no positive example.
+\textbf{Results.} Table~\ref{tab:robust} and Fig.~\ref{fig:robust} compare the two agents on the
+\nTestEpisodes{} test episodes.
+\begin{itemize}
+\item \emph{Hardening costs nothing on clean play.} The robust agent never fails without attack
+(original: \robNoneOrig) and almost never under random noise (\robUniformRob{} against
+\robUniformOrig).
+\item \emph{The attacker it was trained against is neutralised.} Under the original WGAN-GP attacker the
+failure rate falls from \robWganTrainedVsOriginalOrig{} to \robWganTrainedVsOriginalRob, and the
+undetected-failure rate from \robWganTrainedVsOriginalOrigUndet{} to \robWganTrainedVsOriginalRobUndet.
+\item \emph{FGSM loses most of its power.} The white-box attack, recomputed against the robust agent,
+topples it in \robFgsmRob{} of the episodes instead of \robFgsmOrig, and it is still detected every time.
+\end{itemize}
+The robust agent is not invulnerable. The adaptive attacker, a new WGAN-GP trained against it, still
+topples it in \robWganTrainedVsRobustRob{} of the test episodes. To do so it has to spend
+\robAdaptDelta{} of its budget on average, against \robOrigDelta{} for the original attacker, and its
+critic places it much further from the clean data (Wasserstein estimate \robAdaptW{} against
+\robOrigW). As a result, every one of its test episodes raises a residual alarm, and none of its
+failures goes undetected (\robWganTrainedVsRobustRobUndet; the undetected-failure rate was
+\robAdaptValUndetMax{} at every validation check during its training). The same attacker transferred to
+the original agent topples it in \robWganTrainedVsRobustOrig{} of the episodes, but is flagged in almost
+all of them. Adversarial training therefore did not make attacks impossible. It removed the
+\emph{stealthy} ones, at least for an attacker of this architecture: within this budget, an attacker that wants to topple the robust agent has to be
+loud, and the residual detector then catches it. The two defences of this workshop are complementary:
+a hardened controller forces attacks into the open, and a monitor trained on attack windows
+(Section~\ref{sec:augment}) is what notices them.
 
+%% ======================================================================
+\section{Cumulative Results (W1--W5)}
+\label{sec:cumulative}
+Table~\ref{tab:cumulative} adds the Workshop~5 models to the comparison of the failure predictors, all
+evaluated on the same real test windows of \texttt{data/splits.json} with a threshold chosen on validation.
+The W3 DQN is a controller, not a classifier, so it is summarised by its own metrics: it survives the full
+500 steps in \cleanSurvivePct\% of the clean test episodes, and under the WGAN-GP attacker it falls in
+\aWganFailPct\% of them (\aWganUndetPct\% without a residual alarm).
 
-\subsection{Cumulative Results}
-Table~\ref{tab:cumulative} extends the cumulative table of Workshop~4 with the Workshop~5
-rows. All rows are evaluated on the same 5,330 test states with a threshold chosen on
-validation. Workshop~3 trained controllers rather than predictors, so it has no row.
-
-\begin{table*}[t]
-\caption{Cumulative Test Results, Workshops 1--5 (Failure Within Five Steps; Same Test States; Threshold Selected on Validation). W1/W4: 16 Engineered Features per State; W2/W5: 16-Step Windows. W5 Rows: Mean over Three Training Seeds}
+\begin{table*}[!t]
+\caption{Cumulative Failure-Prediction Results on the Real CartPole Test Windows (W5: Workshop~2 LSTM Retrained Three Times per Training Set; Mean Over Seeds)}
 \label{tab:cumulative}
 \centering
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{lllccccc}
+\begin{tabular}{lllcccc}
 \hline
-\textbf{WS} & \textbf{Model} & \textbf{Training signal} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\ \hline
+\textbf{WS} & \textbf{Model} & \textbf{Supervision} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Recall} & \textbf{F1} \\ \hline
 \input{../runs/workshop5/generated/tab_cumulative.tex}
 \end{tabular}
 \end{table*}
 
 %% ======================================================================
-\section{Discussion and Limitations}
+\section{Discussion and Conclusions}
 \label{sec:discussion}
-\textbf{Why did synthetic data not help?} Three factors explain the result, in decreasing order of
-importance.
+\textbf{Did the GAN produce realistic data of our domain?} Partly, and the answer depends on the judge. To
+the monitors in use, the generated windows are realistic:
+\begin{itemize}
+\item the residual detector of a control system misses \aWganUndetPct\% of the failures the WGAN-GP attacker
+causes;
+\item the attacker's residual statistic is \aWganResidualMean, close to the clean level;
+\item in the frozen W2 feature space precision and recall stay above 0.95.
+\end{itemize}
+To a detector trained specifically on them, they are not: the fresh two-sample detector reaches AUC
+\aWganDetectorAuc. No generator reproduced the real distribution exactly, but the WGAN-GP attacker
+reproduced what matters to a physics-based monitor. Within the same budget, a white-box gradient attack
+(FGSM) cannot do that at all.
 
-\emph{Label consistency matters more than visual quality.} In the augmentation experiment the
-decisive property of a synthetic window is whether its label is correct. An unconditional
-generator must invent the label together with the trajectory, and it does so poorly (label AUC
-\wganLabelAUC). Conditioning fixes the label and turns the same architecture into a useful data
-source (TSTR F1 \augtstrcwganF). The FD did not predict augmentation utility: WGAN-GP has a much
-lower FD than the vanilla GAN but is the only generator that clearly hurts. TSTR and the label
-AUC predicted it correctly. This agrees with Ravuri and Vinyals, who found that
-classification-based scores reveal deficits that FID and IS miss \cite{ravuri2019}.
+\textbf{Vanilla GAN or WGAN-GP?} The WGAN-GP attacker is the better adversarial agent at equal power: it is
+flagged in \aWganDetPct\% of the episodes against \aVanillaDetPct\% for the vanilla one, with more undetected
+failures in every seed. Its critic gives a stable gradient for 100 epochs, while the vanilla discriminator
+dominates from the first epochs, and the generator then lives only from the adaptive weight. Both
+models ignore their noise input.
 
-\emph{The generated dynamics are not physical.} Every generator places consecutive states about
-three typical steps away from where the equations of motion would put them. The classifier sees
-trajectories that cannot occur and can learn cues that only exist in synthetic data. The
-\emph{danger-only} condition shows this most clearly. It doubles the positives, but the new
-positives come from a distribution that a classifier separates from real data perfectly (C2ST
-$=1.0$), so the decision boundary moves towards synthetic danger rather than real danger.
-A generator that respects the dynamics would need an architecture that generates
-\emph{transitions} (for example, an autoregressive or recurrent generator
-\cite{esteban2017,yoon2019}) or a physics-residual term in the generator loss.
+\textbf{How can generated data improve the system?} The attackers make the CartPole system better in
+three ways:
+\begin{enumerate}
+\item they reveal that the W3 agent, which looked perfect, fails in \aWganFailPct\% of the episodes under a
+0.24$^\circ$ perturbation, and why: its limit cycle leaves \thetaMargin$^\circ$ of margin and it is
+vulnerable on one side only;
+\item their windows, with exact labels, turn the W2 LSTM into a much better monitor of the attacked agent
+(PR-AUC \augRealPRWgan{} $\rightarrow$ \augRealVanillaPRWgan) without hurting it on the original data;
+\item they provide the training signal for a more robust agent, which falls in
+\robWganTrainedVsOriginalRob{} of the episodes under the original attacker instead of
+\robWganTrainedVsOriginalOrig{} and leaves an adaptive attacker no undetected failure
+(Section~\ref{sec:robust}).
+\end{enumerate}
+What mattered was not realism alone. The labels had to be exact, and the generated data had to cover the
+situations the model would actually face.
 
-\emph{The real data are not scarce.} The Workshop~2 training set already has 24,782 windows and
-1,380 positives, and the baseline reaches PR-AUC \augrealPR. Augmentation helps most when real
-data are few or when the classifier is far from the attainable performance, as in the
-liver-lesion study of Frid-Adar \emph{et al.} \cite{fridadar2018}. Here 5,000 synthetic windows
-are a 20\% addition to a large set, so their benefit is bounded and their harm is concentrated in
-the rare class.
+\textbf{Limitations.}
+\begin{itemize}
+\item The attacker reads the TRUE noisy readings and knows nothing of the DQN's weights at test time, but
+it was trained against this DQN with gradients (a white-box \emph{training} setting). Black-box transfer to
+another agent is only partially tested (the robust DQN of Section~\ref{sec:robust}).
+\item The adaptive attacker is a single run (one seed) of the same architecture; a different attacker
+(for example with recurrent memory) might find stealthy attacks the robust agent does not resist.
+\item The budget is per variable and per step. A real attacker might be limited in other ways (only some
+sensors, bursts, delays).
+\item Everything is simulated; real sensors have drifts, quantisation and dropouts that change what
+``normal'' looks like.
+\item The GAN is trained offline on sequences collected in closed loop; the mismatch between the training
+windows and the windows the attack actually creates is reduced by refreshing the pool, not removed.
+\end{itemize}
 
-\textbf{Limitations.} The FD and the label metrics depend on the frozen Workshop~2 network, which
-defines what ``realistic'' means. The C2ST floor (\realCtst) is inflated by overlapping windows, so
-the C2ST is only interpreted relative to it. The augmentation conditions use one synthetic draw
-each, and the TSTR condition uses one training seed. All generators were trained for 150 epochs,
-while WGAN-GP was still improving. A longer run might reduce the physics residual, but the
-residual falls only slowly after epoch 100 (from 3.4 to 3.1 typical steps for seed 42), which
-suggests that the fully-convolutional generator, not the training budget, is the bottleneck.
+\textbf{Responsible use.} Attack research is done here to measure and reduce the vulnerability of our own
+simulated agent: the attacker is used to test the agent, to train a better monitor and to harden the
+controller. It targets a simulator, not a deployed system, and the repository does not provide any interface
+to a real device.
 
+\textbf{Future work.}
+\begin{itemize}
+\item an attacker with recurrent memory, which could plan a sequence of perturbations;
+\item iterated adversarial training (alternating attacker and agent updates, as in RARL \cite{pinto2017});
+\item a monitor trained on many attackers at once;
+\item attacks restricted to a subset of the sensors.
+\end{itemize}
 
 %% ======================================================================
-\section{Conclusions}
-This workshop trained a vanilla GAN, a WGAN-GP and a conditional WGAN-GP to generate labelled
-CartPole windows, and used them to augment the Workshop~2 failure predictor. Three conclusions
-follow. First, WGAN-GP is clearly more stable and better than the vanilla GAN. Its Wasserstein
-estimate falls monotonically and tracks quality, and it beats the vanilla GAN on FD (\wganFD{}
-versus \vanillaFD), recall (\wganRec{} versus \vanillaRec) and coverage of the rare danger class
-(\wganDanger\% versus \vanillaDanger\%). This holds although it makes five times fewer generator
-updates. The vanilla GAN shows the classic pathologies: a dominant discriminator, mode dropping of
-the minority class and complete collapse without label smoothing. Second, the domain makes the
-limits of the usual metrics visible. The generated windows look right to a classifier (low FD),
-but none of them obeys the equations of motion, which a physics check reveals immediately.
-Third, synthetic data did not improve the Workshop~2 model. Vanilla and cWGAN-GP samples are
-neutral, and unconditional WGAN-GP samples hurt (F1 $\augrealwganDelta$). The decisive factor
-is whether the synthetic labels are correct, which TSTR measures and the FD does not. If a
-generator is to serve as a data source, conditioning on the label, checking the samples against
-domain constraints and validating them with TSTR are more important than a better FD.
-
-
-\section*{Reproducibility}
-Code in \path{src/w5/}: \path{gan.py} (generator, discriminator and critic),
-\path{train_gan.py} (training loops, logging and model selection), \path{evaluate_gan.py}
-(quality metrics), \path{generate_samples.py} (sample grids and visualisations),
-\path{augment_and_retrain.py} (augmentation experiment), \path{w5_common.py} (data, physics
-residual and Workshop~2 feature extractor) and \path{make_report_w5.py} (figures, tables and
-every number of this report). The selected generators are
-\path{checkpoints/workshop5/gan_vanilla_best.pt}, \path{gan_wgan_best.pt} and
-\path{gan_cwgan_best.pt}. Training logs, sample snapshots every 10 epochs, the 5,000-sample
-sets and a readable CSV of generated windows are in \path{runs/workshop5/}. The Workshop~2
-model is read from \path{checkpoints/workshop2/model_best.pt}. Split \path{data/splits.json};
-PyTorch on CPU. The files named in the brief (\path{src/gan.py}, \path{src/train_gan.py},
-\path{checkpoints/gan_vanilla_best.pt}, \path{checkpoints/gan_wgan_best.pt}, \ldots) follow the
-repository convention of one folder per workshop (\path{src/w5/}, \path{checkpoints/workshop5/});
-the README lists the correspondence.
-
 \begin{thebibliography}{99}
-\bibitem{barto1983} A.~G. Barto, R.~S. Sutton, and C.~W. Anderson, ``Neuronlike adaptive elements that can solve difficult learning control problems,'' \emph{IEEE Trans. Syst., Man, Cybern.}, vol.~13, no.~5, pp.~834--846, 1983.
+\bibitem{barto1983} A.~G. Barto, R.~S. Sutton, and C.~W. Anderson, ``Neuronlike adaptive elements that can solve difficult learning control problems,'' \emph{IEEE Trans. Syst., Man, Cybern.}, vol.~SMC-13, no.~5, pp.~834--846, 1983.
 \bibitem{brockman2016} G.~Brockman \emph{et al.}, ``OpenAI Gym,'' arXiv:1606.01540, 2016.
-\bibitem{fridadar2018} M.~Frid-Adar, I.~Diamant, E.~Klang, M.~Amitai, J.~Goldberger, and H.~Greenspan, ``GAN-based synthetic medical image augmentation for increased CNN performance in liver lesion classification,'' \emph{Neurocomputing}, vol.~321, pp.~321--331, 2018.
+\bibitem{mnih2015} V.~Mnih \emph{et al.}, ``Human-level control through deep reinforcement learning,'' \emph{Nature}, vol.~518, pp.~529--533, 2015.
 \bibitem{goodfellow2014} I.~J. Goodfellow \emph{et al.}, ``Generative adversarial nets,'' in \emph{Proc. NeurIPS}, 2014, pp.~2672--2680.
-\bibitem{radford2016} A.~Radford, L.~Metz, and S.~Chintala, ``Unsupervised representation learning with deep convolutional generative adversarial networks,'' in \emph{Proc. ICLR}, 2016.
-\bibitem{ioffe2015} S.~Ioffe and C.~Szegedy, ``Batch normalization: Accelerating deep network training by reducing internal covariate shift,'' in \emph{Proc. ICML}, 2015, pp.~448--456.
+\bibitem{liu2009} Y.~Liu, P.~Ning, and M.~K. Reiter, ``False data injection attacks against state estimation in electric power grids,'' in \emph{Proc. ACM CCS}, 2009, pp.~21--32.
+\bibitem{huang2017} S.~Huang, N.~Papernot, I.~Goodfellow, Y.~Duan, and P.~Abbeel, ``Adversarial attacks on neural network policies,'' arXiv:1702.02284, 2017.
+\bibitem{lin2017} Y.-C. Lin, Z.-W. Hong, Y.-H. Liao, M.-L. Shih, M.-Y. Liu, and M.~Sun, ``Tactics of adversarial attack on deep reinforcement learning agents,'' in \emph{Proc. IJCAI}, 2017, pp.~3756--3762.
+\bibitem{goodfellow2015} I.~J. Goodfellow, J.~Shlens, and C.~Szegedy, ``Explaining and harnessing adversarial examples,'' in \emph{Proc. ICLR}, 2015.
+\bibitem{xiao2018} C.~Xiao, B.~Li, J.-Y. Zhu, W.~He, M.~Liu, and D.~Song, ``Generating adversarial examples with adversarial networks,'' in \emph{Proc. IJCAI}, 2018, pp.~3905--3911.
+\bibitem{pinto2017} L.~Pinto, J.~Davidson, R.~Sukthankar, and A.~Gupta, ``Robust adversarial reinforcement learning,'' in \emph{Proc. ICML}, 2017, pp.~2817--2826.
+\bibitem{pattanaik2018} A.~Pattanaik, Z.~Tang, S.~Liu, G.~Bommannan, and G.~Chowdhary, ``Robust deep reinforcement learning with adversarial attacks,'' in \emph{Proc. AAMAS}, 2018, pp.~2040--2042.
 \bibitem{gulrajani2017} I.~Gulrajani, F.~Ahmed, M.~Arjovsky, V.~Dumoulin, and A.~Courville, ``Improved training of Wasserstein GANs,'' in \emph{Proc. NeurIPS}, 2017, pp.~5767--5777.
-\bibitem{mirza2014} M.~Mirza and S.~Osindero, ``Conditional generative adversarial nets,'' arXiv:1411.1784, 2014.
-\bibitem{salimans2016} T.~Salimans, I.~Goodfellow, W.~Zaremba, V.~Cheung, A.~Radford, and X.~Chen, ``Improved techniques for training GANs,'' in \emph{Proc. NeurIPS}, 2016, pp.~2234--2242.
-\bibitem{kingma2015} D.~P. Kingma and J.~Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc. ICLR}, 2015.
 \bibitem{arjovsky2017towards} M.~Arjovsky and L.~Bottou, ``Towards principled methods for training generative adversarial networks,'' in \emph{Proc. ICLR}, 2017.
-\bibitem{arjovsky2017} M.~Arjovsky, S.~Chintala, and L.~Bottou, ``Wasserstein generative adversarial networks,'' in \emph{Proc. ICML}, 2017, pp.~214--223.
+\bibitem{salimans2016} T.~Salimans, I.~Goodfellow, W.~Zaremba, V.~Cheung, A.~Radford, and X.~Chen, ``Improved techniques for training GANs,'' in \emph{Proc. NeurIPS}, 2016, pp.~2234--2242.
 \bibitem{villani2009} C.~Villani, \emph{Optimal Transport: Old and New}. Berlin, Germany: Springer, 2009.
+\bibitem{arjovsky2017} M.~Arjovsky, S.~Chintala, and L.~Bottou, ``Wasserstein generative adversarial networks,'' in \emph{Proc. ICML}, 2017, pp.~214--223.
+\bibitem{zhang2020} H.~Zhang, H.~Chen, C.~Xiao, B.~Li, M.~Liu, D.~Boning, and C.-J. Hsieh, ``Robust deep reinforcement learning against adversarial perturbations on state observations,'' in \emph{Proc. NeurIPS}, 2020, pp.~21024--21037.
+\bibitem{gleave2020} A.~Gleave, M.~Dennis, C.~Wild, N.~Kant, S.~Levine, and S.~Russell, ``Adversarial policies: Attacking deep reinforcement learning,'' in \emph{Proc. ICLR}, 2020.
+\bibitem{ho2016} J.~Ho and S.~Ermon, ``Generative adversarial imitation learning,'' in \emph{Proc. NeurIPS}, 2016, pp.~4565--4573.
 \bibitem{heusel2017} M.~Heusel, H.~Ramsauer, T.~Unterthiner, B.~Nessler, and S.~Hochreiter, ``GANs trained by a two time-scale update rule converge to a local Nash equilibrium,'' in \emph{Proc. NeurIPS}, 2017, pp.~6626--6637.
 \bibitem{dowson1982} D.~C. Dowson and B.~V. Landau, ``The Fr\'echet distance between multivariate normal distributions,'' \emph{J. Multivariate Anal.}, vol.~12, no.~3, pp.~450--455, 1982.
 \bibitem{kynkaanniemi2019} T.~Kynk\"a\"anniemi, T.~Karras, S.~Laine, J.~Lehtinen, and T.~Aila, ``Improved precision and recall metric for assessing generative models,'' in \emph{Proc. NeurIPS}, 2019, pp.~3927--3936.
 \bibitem{lopezpaz2017} D.~Lopez-Paz and M.~Oquab, ``Revisiting classifier two-sample tests,'' in \emph{Proc. ICLR}, 2017.
-\bibitem{esteban2017} C.~Esteban, S.~L. Hyland, and G.~R\"atsch, ``Real-valued (medical) time series generation with recurrent conditional GANs,'' arXiv:1706.02633, 2017.
-\bibitem{ravuri2019} S.~Ravuri and O.~Vinyals, ``Classification accuracy score for conditional generative models,'' in \emph{Proc. NeurIPS}, 2019, pp.~12268--12279.
-\bibitem{yoon2019} J.~Yoon, D.~Jarrett, and M.~van der Schaar, ``Time-series generative adversarial networks,'' in \emph{Proc. NeurIPS}, 2019, pp.~5508--5518.
-\bibitem{xu2019} L.~Xu, M.~Skoularidou, A.~Cuesta-Infante, and K.~Veeramachaneni, ``Modeling tabular data using conditional GAN,'' in \emph{Proc. NeurIPS}, 2019, pp.~7335--7345.
-\bibitem{isola2017} P.~Isola, J.-Y. Zhu, T.~Zhou, and A.~A. Efros, ``Image-to-image translation with conditional adversarial networks,'' in \emph{Proc. CVPR}, 2017, pp.~1125--1134.
 \bibitem{theis2016} L.~Theis, A.~van~den~Oord, and M.~Bethge, ``A note on the evaluation of generative models,'' in \emph{Proc. ICLR}, 2016.
-\bibitem{lucic2018} M.~Lucic, K.~Kurach, M.~Michalski, S.~Gelly, and O.~Bousquet, ``Are GANs created equal? A large-scale study,'' in \emph{Proc. NeurIPS}, 2018, pp.~698--707.
 \bibitem{borji2019} A.~Borji, ``Pros and cons of GAN evaluation measures,'' \emph{Comput. Vis. Image Underst.}, vol.~179, pp.~41--65, 2019.
+\bibitem{esser2021} P.~Esser, R.~Rombach, and B.~Ommer, ``Taming transformers for high-resolution image synthesis,'' in \emph{Proc. CVPR}, 2021, pp.~12873--12883.
+\bibitem{ross2011} S.~Ross, G.~Gordon, and D.~Bagnell, ``A reduction of imitation learning and structured prediction to no-regret online learning,'' in \emph{Proc. AISTATS}, 2011, pp.~627--635.
+\bibitem{radford2016} A.~Radford, L.~Metz, and S.~Chintala, ``Unsupervised representation learning with deep convolutional generative adversarial networks,'' in \emph{Proc. ICLR}, 2016.
+\bibitem{isola2017} P.~Isola, J.-Y. Zhu, T.~Zhou, and A.~A. Efros, ``Image-to-image translation with conditional adversarial networks,'' in \emph{Proc. CVPR}, 2017, pp.~1125--1134.
+\bibitem{mirza2014} M.~Mirza and S.~Osindero, ``Conditional generative adversarial nets,'' arXiv:1411.1784, 2014.
+\bibitem{fridadar2018} M.~Frid-Adar, I.~Diamant, E.~Klang, M.~Amitai, J.~Goldberger, and H.~Greenspan, ``GAN-based synthetic medical image augmentation for increased CNN performance in liver lesion classification,'' \emph{Neurocomputing}, vol.~321, pp.~321--331, 2018.
+\bibitem{athalye2018} A.~Athalye, N.~Carlini, and D.~Wagner, ``Obfuscated gradients give a false sense of security: Circumventing defenses to adversarial examples,'' in \emph{Proc. ICML}, 2018, pp.~274--283.
+\bibitem{madry2018} A.~Madry, A.~Makelov, L.~Schmidt, D.~Tsipras, and A.~Vladu, ``Towards deep learning models resistant to adversarial attacks,'' in \emph{Proc. ICLR}, 2018.
 \bibitem{mescheder2018} L.~Mescheder, A.~Geiger, and S.~Nowozin, ``Which training methods for GANs do actually converge?'' in \emph{Proc. ICML}, 2018, pp.~3481--3490.
-\bibitem{shorten2019} C.~Shorten and T.~M. Khoshgoftaar, ``A survey on image data augmentation for deep learning,'' \emph{J. Big Data}, vol.~6, art.~60, 2019.
-\bibitem{hochreiter1997} S.~Hochreiter and J.~Schmidhuber, ``Long short-term memory,'' \emph{Neural Comput.}, vol.~9, no.~8, pp.~1735--1780, 1997.
+\bibitem{lucic2018} M.~Lucic, K.~Kurach, M.~Michalski, S.~Gelly, and O.~Bousquet, ``Are GANs created equal? A large-scale study,'' in \emph{Proc. NeurIPS}, 2018, pp.~698--707.
 \end{thebibliography}
 
 \end{document}

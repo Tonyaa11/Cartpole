@@ -1,0 +1,18 @@
+{
+  "run": "wgan",
+  "seed": 42,
+  "best_epoch": 80,
+  "best_val": {
+    "score": 0.046000000000000006,
+    "epoch": 80,
+    "fail_rate": 0.46,
+    "steps_to_failure": 220.0,
+    "detected_rate": 1.0,
+    "undetected_fail_rate": 0.0,
+    "alarm_lead_steps": 206.0
+  },
+  "train_time_s": 536.8404650688171,
+  "epochs": 100,
+  "q_scale": 0.864410400390625,
+  "tau": 1.9367607533931732
+}

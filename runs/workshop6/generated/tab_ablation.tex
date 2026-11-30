@@ -1,9 +1,13 @@
-Full model (AE init., medical prep. and aug., class weights) & 0.984 & -- & 0.987 & 0.833 & 0.929 & 0.071 \\ \hline
-(1) No domain transfer: random initialisation & 0.979 & -0.006 & 0.987 & 0.774 & 0.923 & 0.048 \\ \hline
-(1b) Transferred encoder frozen (feature reuse only) & 0.905 & -0.080 & 0.836 & 0.803 & 0.827 & 0.138 \\ \hline
-(2) No medical preprocessing (no contrast stretch / CLAHE) & 0.983 & -0.002 & 0.985 & 0.868 & 0.952 & 0.030 \\ \hline
-(3) No class balancing (plain BCE) & 0.984 & -0.001 & 0.990 & 0.829 & 0.946 & 0.037 \\ \hline
-(3b) Balancing with W5-style synthetic normals & 0.984 & -0.000 & 0.977 & 0.902 & 0.952 & 0.035 \\ \hline
-(4) Generic augmentation (flips, $\pm30^\circ$) & 0.986 & +0.001 & 0.997 & 0.697 & 0.941 & 0.038 \\ \hline
-(5a) Resolution 28 px (from scratch; $\Delta$ vs.\ 64 px from scratch) & 0.979 & -0.000 & 0.990 & 0.825 & 0.912 & 0.062 \\ \hline
-(5b) Resolution 128 px (from scratch; $\Delta$ vs.\ 64 px from scratch) & 0.988 & +0.009 & 0.995 & 0.880 & 0.954 & 0.030 \\ \hline
+A0 & Main design (W2 fine-tuned, preprocessing, class weights, physiological aug.) & 0.912 & -- & 0.935 & 0.46 & 19 \\ \hline
+A1a & Transfer $\rightarrow$ random initialisation & 0.898 & -0.014 & 0.900 & 0.42 & 13 \\ \hline
+A1b & Transfer $\rightarrow$ frozen W2 encoder (head only) & 0.742 & -0.169 & 0.888 & 0.44 & 62 \\ \hline
+A1c & Transfer $\rightarrow$ zero-shot (no medical training) & 0.548 & -0.364 & 0.671 & 0.27 & 102 \\ \hline
+A1d & 10\,\% of patients, W2 fine-tuned & 0.732 & -0.180 & 0.906 & 0.48 & 68 \\ \hline
+A1e & 10\,\% of patients, random initialisation & 0.792 & -0.120 & 0.935 & 0.50 & 73 \\ \hline
+A1f & 10\,\% of patients, W2 fine-tuned with lr $10^{-4}$ & 0.747 & -0.165 & 0.894 & 0.48 & 54 \\ \hline
+A2a & Medical preprocessing $\rightarrow$ raw sensors (W2 init) & 0.799 & -0.113 & 0.924 & 0.48 & 87 \\ \hline
+A2b & Medical preprocessing $\rightarrow$ raw sensors (scratch) & 0.797 & -0.115 & 0.900 & 0.44 & 61 \\ \hline
+A3a & Class weights $\rightarrow$ no balancing & 0.912 & +0.001 & 0.929 & 0.46 & 7 \\ \hline
+A3b & Class weights $\rightarrow$ cWGAN-GP synthetic pre-falls (W5 critic) & 0.904 & -0.008 & 0.929 & 0.48 & 18 \\ \hline
+A4a & Physiological aug. $\rightarrow$ none & 0.910 & -0.001 & 0.935 & 0.46 & 7 \\ \hline
+A4b & Physiological aug. $\rightarrow$ generic (sign flip + noise) & 0.908 & -0.003 & 0.935 & 0.46 & 17 \\ \hline

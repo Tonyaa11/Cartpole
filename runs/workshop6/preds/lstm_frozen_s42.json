@@ -1,0 +1,22 @@
+{
+  "name": "lstm_frozen_s42",
+  "cfg": {
+    "init": "w2",
+    "freeze": true,
+    "mode": "full",
+    "balance": "weight",
+    "augment": "phys",
+    "seed": 42
+  },
+  "thr_f1": 0.9659425593596639,
+  "thr_sens90": 0.9128357172012329,
+  "val": {
+    "auroc": 0.9952442982538662,
+    "auprc": 0.7681913554421962
+  },
+  "train_time_s": 67.35952758789062,
+  "best_epoch": 9,
+  "n_train": 136246,
+  "pos_weight": 18.055384615384614,
+  "params": 2113
+}

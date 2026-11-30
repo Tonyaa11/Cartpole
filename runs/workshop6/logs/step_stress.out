@@ -1,0 +1,8 @@
+  [stress] none                 random 0.101 GAN-adv 0.610 raw-adv 0.720 realism gan 0.52 raw 0.29 (9s)
+  [stress] pd                   random 0.001 GAN-adv 0.000 raw-adv 0.010 realism gan 0.50 raw -0.11 (10s)
+  [stress] gravity              random 0.378 GAN-adv 0.970 raw-adv 0.980 realism gan 0.52 raw -0.16 (10s)
+  [stress] dqn2_zeroshot        random 0.486 GAN-adv 0.530 raw-adv 0.710 realism gan 0.52 raw -0.23 (13s)
+  [stress] dqn5_finetune_s42    random 0.013 GAN-adv 0.030 raw-adv 0.000 realism gan 0.48 raw -0.14 (14s)
+  [stress] dqn5_scratch_s42     random 0.029 GAN-adv 0.060 raw-adv 0.110 realism gan 0.46 raw 0.09 (14s)
+  [stress] ppo_scratch_s42      random 0.042 GAN-adv 0.340 raw-adv 0.350 realism gan 0.45 raw 0.15 (14s)
+  [stress] risk_gated_pd        random 0.009 GAN-adv 0.030 raw-adv 0.020 realism gan 0.45 raw -0.18 (84s)
