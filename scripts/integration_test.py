@@ -432,47 +432,59 @@ def test_w4() -> bool:
 
 
 def test_w5() -> bool:
-    """GAN checkpoints, sampling, quality metrics and the augmentation results."""
-    _header("Workshop 5 — Generative Adversarial Networks")
+    """Adversarial-agent GANs: data, networks, closed-loop attack and the result files."""
+    _header("Workshop 5 — GANs for adversarial agents (sensor-spoofing attacker vs the W3 DQN)")
     ok = True
     ck = ROOT / "checkpoints" / "workshop5"
     if not (ck / "gan_wgan_best.pt").exists():
-        print(SKIP + "  generators not found, skipping W5")
+        print(SKIP + "  attackers not found, skipping W5")
         return True
     try:
         import numpy as np
-        from w5.evaluate_gan import sample
-        from w5.gan import Discriminator, gradient_penalty
-        from w5.w5_common import (W2Features, frechet_distance, from_gan_space, load_w5_data,
-                                  physics_residual, step_scale_of)
         import torch
+        from w5.evaluate_gan import fgsm_attack, gan_attack
+        from w5.gan import AttackGenerator, Discriminator, disc_input, gradient_penalty
+        from w5.w5_common import (EPS, W2Features, attack_outcome, detector_threshold, fit_scaler,
+                                  frechet_distance, generate_clean_play, load_dqn, residual_stat,
+                                  rollout, windows_of)
 
-        data = load_w5_data()
-        ok &= _check("load_w5_data()", data.train.X.shape[1:] == (16, 5), f"train {data.train.X.shape}")
-        scale = step_scale_of(data.train.X)
-        ok &= _check("real windows satisfy the CartPole dynamics",
-                     float(np.median(physics_residual(data.test.X[:500], scale))) < 1e-3)
-        feats = W2Features()
-        F_real, _ = feats(data.test.X[:400])
-        for model in ("vanilla", "wgan", "cwgan"):
-            path = ck / f"gan_{model}_best.pt"
-            ok &= _check(f"gan_{model}_best.pt exists", path.exists())
-            if path.exists():
-                G = sample(path, n=400, seed=0)
-                X, y = from_gan_space(G, data.lo, data.hi)
-                F, _ = feats(X)
-                fd = frechet_distance(F, F_real)
-                ok &= _check(f"sample() {model}: shape {X.shape}, FD {fd:.3f}",
-                             X.shape == (400, 16, 5) and np.isfinite(fd))
-        D = Discriminator()
-        real, fake = torch.randn(8, 6, 16), torch.randn(8, 6, 16)
-        gp = gradient_penalty(D, real, fake)
+        play = generate_clean_play()
+        ok &= _check("generate_clean_play(): 200 / 50 / 50 episodes",
+                     [len(play[k].L) for k in ("train", "val", "test")] == [200, 50, 50])
+        sc = fit_scaler(play["train"])
+        X, y, _ = windows_of(play["test"])
+        r = residual_stat(X[:2000], sc.res_std)
+        ok &= _check(f"clean windows: residual statistic ~1 ({r.mean():.2f})", 0.8 < r.mean() < 1.2)
+        G, D = AttackGenerator(), Discriminator()
+        d = G(torch.randn(8, 5, 16), torch.randn(8, G.noise_dim))
+        ok &= _check("AttackGenerator output bounded in [-1, 1]", d.shape == (8, 4) and float(d.abs().max()) <= 1)
+        Xt = torch.as_tensor(X[:8])
+        din = disc_input(Xt, *(torch.as_tensor(v) for v in (sc.mean, sc.std, sc.res_std)))
+        ok &= _check("disc_input(): 9 channels x 16 steps", tuple(din.shape) == (8, 9, 16))
+        gp = gradient_penalty(D, din, din + 0.1 * torch.randn_like(din))
         ok &= _check("gradient_penalty() finite", bool(torch.isfinite(gp)))
-        for f in ("quality_results.json", "augmentation_results.json", "selection.json",
-                  "cumulative_results.csv", "generated/macros.tex"):
+        q = load_dqn()
+        tau = detector_threshold(play["val"], sc.res_std)
+        seeds = np.arange(3000, 3020)
+        clean = attack_outcome(rollout(q, seeds), sc.res_std, tau)
+        pw = rollout(q, seeds, attacker=gan_attack(ck / "gan_wgan_best.pt", 1))
+        wg = attack_outcome(pw, sc.res_std, tau)
+        ok &= _check(f"budget respected (max |delta| / eps = {np.abs(pw.R - pw.O).max(axis=(0, 1)).max() / EPS.min():.2f})",
+                     bool(np.all(np.abs(pw.R - pw.O) <= EPS + 1e-6)))
+        ok &= _check(f"WGAN-GP attacker: failures {wg['fail_rate']:.2f} vs clean {clean['fail_rate']:.2f}",
+                     wg["fail_rate"] > clean["fail_rate"])
+        fg = attack_outcome(rollout(q, seeds, attacker=fgsm_attack(q)), sc.res_std, tau)
+        ok &= _check(f"FGSM detected more often than the WGAN-GP attacker ({fg['detected_rate']:.2f} vs "
+                     f"{wg['detected_rate']:.2f})", fg["detected_rate"] >= wg["detected_rate"])
+        F1, _ = W2Features()(X[:300])
+        ok &= _check("W2 features + Frechet distance", np.isfinite(frechet_distance(F1, F1[::-1])))
+        for f in ("gan_vanilla_best.pt", "gan_wgan_best.pt", "gan_cwgan_best.pt", "dqn_robust.pt"):
+            ok &= _check(f"checkpoints/workshop5/{f}", (ck / f).exists())
+        for f in ("quality_results.json", "augmentation_results.json", "robust_results.json",
+                  "logs/selection.json", "cumulative_results.csv", "generated/macros.tex"):
             ok &= _check(f"runs/workshop5/{f}", (ROOT / "runs" / "workshop5" / f).exists())
         aug = json.loads((ROOT / "runs" / "workshop5" / "augmentation_results.json").read_text())
-        ok &= _check("augmentation: 3 brief conditions with 3 seeds",
+        ok &= _check("augmentation: the 3 brief conditions with 3 seeds",
                      all(len(aug["summary"][c]["seeds"]) == 3 for c in ("real", "real+vanilla", "real+wgan")))
     except Exception:
         print(FAIL + "  W5 pipeline")
@@ -482,50 +494,58 @@ def test_w5() -> bool:
 
 
 def test_w6() -> bool:
-    """Medical data, the selected checkpoint, clinical metrics and Grad-CAM."""
-    _header("Workshop 6 — Medical domain adaptation (PneumoniaMNIST)")
+    """Virtual patients, preprocessing, transferred checkpoints, metrics and controllers."""
+    _header("Workshop 6 — Medical robotics control adaptation (balance-assist exoskeleton)")
     ok = True
     try:
         import numpy as np
         import torch
-        from w6.interpretability import gradcam
-        from w6.medical_metrics import choose_thresholds, confusion_metrics, ece
-        from w6.medical_preprocessing import DATA_DIR, FILES, load_medical
-        from w6.models import PneumoCNN, RowLSTM
+        from w6.balance_env import VecBalanceSim, sample_cohort
+        from w6.controllers import load_controller, make_qnet
+        from w6.interpretability import integrated_gradients, load_predictor
+        from w6.medical_metrics import confusion_at, event_metrics
+        from w6.medical_preprocessing import NoAssist, OnlinePreprocessor, PDAssist, run_trials
 
-        ck = ROOT / "checkpoints" / "workshop6" / "medical_best.pt"
-        ok &= _check("medical_best.pt exists", ck.exists())
+        coh = sample_cohort(24, seed=1)
+        ok &= _check("sample_cohort(24)", len(coh) == 24 and set(coh.impairment) ==
+                     {"none", "sensory", "delay", "weakness"})
+        none = run_trials(coh, NoAssist(), seed=3, difficulty=np.array(["high"] * 24), record=False)
+        pd_ = run_trials(coh, PDAssist(coh, 0.3, 0.08), seed=3, difficulty=np.array(["high"] * 24),
+                         record=False)
+        ok &= _check(f"closed loop: falls none {none['fell'].mean():.2f} vs PD {pd_['fell'].mean():.2f}",
+                     pd_["fell"].mean() <= none["fell"].mean())
+        sim = VecBalanceSim(coh.iloc[:4].reset_index(drop=True), seed=0)
+        prep = OnlinePreprocessor(coh.iloc[:4].reset_index(drop=True))
+        for _ in range(80):
+            obs = prep.update(sim.step(np.zeros(4)))
+        ok &= _check("OnlinePreprocessor -> CartPole coordinates", obs["cp_full"].shape == (4, 4)
+                     and np.all(np.abs(obs["cp_full"][:, 2]) < 0.2095))
+        q = make_qnet(5, "w3")
+        w3 = torch.load(ROOT / "checkpoints" / "workshop3" / "agent_best.pt", map_location="cpu",
+                        weights_only=False)["state_dict"]
+        ok &= _check("W3 hidden layers copied into the 5-action DQN",
+                     torch.equal(q.net[0].weight, w3["net.0.weight"]))
+        ck = ROOT / "checkpoints" / "workshop6" / "pred_lstm_finetune_s42.pt"
+        ok &= _check("pred_lstm_finetune_s42.pt exists", ck.exists())
         res = ROOT / "runs" / "workshop6" / "medical_results.json"
         ok &= _check("runs/workshop6/medical_results.json", res.exists())
-        rl = RowLSTM(width=64)
-        w2 = torch.load(ROOT / "checkpoints" / "workshop2" / "model_best.pt", map_location="cpu",
-                        weights_only=False)["model_state"]
-        rl.rnn.load_state_dict({k[4:]: v for k, v in w2.items() if k.startswith("rnn.")})
-        ok &= _check("W2 LSTM weights load into the Row-LSTM", True)
-        if not (DATA_DIR / FILES[64]).exists():
-            print(SKIP + "  PneumoniaMNIST not downloaded (python src/w6/medical_preprocessing.py --download)")
-            return ok
-        data = load_medical(64)
-        ok &= _check("load_medical(64)", tuple(data.X["test"].shape) == (624, 1, 64, 64),
-                     f"train {tuple(data.X['train'].shape)}")
         if ck.exists():
-            m = PneumoCNN()
-            m.load_state_dict(torch.load(ck, map_location="cpu", weights_only=False)["model_state"])
-            m.eval()
-            with torch.no_grad():
-                p = torch.sigmoid(m(data.X["test"])).numpy()
-            y = data.y["test"].numpy()
-            from sklearn.metrics import roc_auc_score
-            auc = roc_auc_score(y, p)
-            ok &= _check(f"selected model test AUC {auc:.3f}", auc > 0.9)
-            with torch.no_grad():
-                pv = torch.sigmoid(m(data.X["val"])).numpy()
-            thr = choose_thresholds(data.y["val"].numpy(), pv)
-            cm = confusion_metrics(y, p, thr["screening"])
-            ok &= _check(f"screening point: sensitivity {cm['sensitivity']:.3f}", cm["sensitivity"] > 0.85)
-            ok &= _check(f"ECE {ece(y, p):.3f}", np.isfinite(ece(y, p)))
-            cams = gradcam(m, data.X["test"][:4])
-            ok &= _check("gradcam()", cams.shape == (4, 64, 64) and float(cams.max()) <= 1.0 + 1e-6)
+            m, mean, scale, meta = load_predictor()
+            X = np.zeros((2, 16, 5), np.float32)
+            A = integrated_gradients(m, X + 0.5, X[0], steps=8)
+            ok &= _check("integrated_gradients()", A.shape == (2, 16, 5) and np.isfinite(A).all())
+        y = np.array([0, 0, 1, 1])
+        c = confusion_at(y, np.array([0.1, 0.6, 0.7, 0.2]), 0.5)
+        ok &= _check("confusion_at()", c["sensitivity"] == 0.5 and c["specificity"] == 0.5)
+        e = event_metrics(np.array([0.0, 0.0, 0.9, 0.9]), np.array([1, 1, 1, 1]), np.arange(4),
+                          {1: True}, {1: 4}, 0.5)
+        ok &= _check(f"event_metrics(): lead {e['lead_median_s']:.2f} s", abs(e["lead_median_s"] - 0.04) < 1e-9)
+        for name in ("pd", "dqn5_finetune_s42", "ppo_scratch_s42"):
+            f = ROOT / "checkpoints" / "workshop6" / f"ctrl_{name}.pt"
+            if name == "pd" or f.exists():
+                ctrl = load_controller(name, coh)
+                r = run_trials(coh, ctrl, seed=3, difficulty=np.array(["high"] * 24), record=False)
+                ok &= _check(f"controller {name}: fall rate {r['fell'].mean():.2f}", np.isfinite(r["fell"].mean()))
     except Exception:
         print(FAIL + "  W6 pipeline")
         traceback.print_exc()

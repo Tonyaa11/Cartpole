@@ -1,4 +1,4 @@
-\documentclass[journal,onecolumn,11pt]{IEEEtran}
+\documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
 
 \usepackage{cite}
@@ -22,9 +22,21 @@
 % ---------------------------------------------------------------------------
 \input{../runs/workshop6/generated/macros.tex}
 \setlength{\emergencystretch}{2em}
+\renewcommand{\dbltopfraction}{0.85}
+\renewcommand{\dblfloatpagefraction}{0.8}
 \renewcommand{\topfraction}{0.9}
 \renewcommand{\textfraction}{0.08}
 \renewcommand{\floatpagefraction}{0.8}
+\setcounter{dbltopnumber}{2}
+% \figw{width}{file}{caption}{label}: full-width figure (both columns)
+\newcommand{\figw}[4]{%
+  \begin{figure*}[!t]
+    \centering
+    \includegraphics[width=#1]{#2.png}
+    \caption{#3}
+    \label{#4}
+  \end{figure*}}
+% \figc{width}{file}{caption}{label}: one-column figure
 \newcommand{\figc}[4]{%
   \begin{figure}[!t]
     \centering
@@ -37,13 +49,20 @@
 
 \title{From CartPole to a Balance-Assist Ankle Exoskeleton:\\ Domain Transfer of Failure Prediction and Control to Medical Robotics}
 
-\author{Miguel Angel Torres Ramirez, Cristian David Romero Gil, and Omar Esteban Pe\~na Sanchez%
-\thanks{The authors are with the Department of Computer Engineering, Universidad Distrital
-Francisco Jos\'e de Caldas, Bogot\'a, Colombia (e-mail: migatorresr@udistrital.edu.co;
-cdromerog@udistrital.edu.co; oepenas@udistrital.edu.co). Machine Learning course, Workshop~6
-(final report), Group~5, Team~5 (Game Playing / RL Environments).}}
-
-\markboth{Machine Learning -- Workshop 6, Group 5}{Torres, Romero and Pe\~na: From CartPole to a Balance-Assist Exoskeleton}
+\author{\IEEEauthorblockN{Miguel Angel Torres Ramirez}
+\IEEEauthorblockA{Dept. of Computer Engineering\\
+Universidad Distrital Francisco Jos\'e de Caldas\\
+Email: migatorresr@udistrital.edu.co}
+\and
+\IEEEauthorblockN{Cristian David Romero Gil}
+\IEEEauthorblockA{Dept. of Computer Engineering\\
+Universidad Distrital Francisco Jos\'e de Caldas\\
+Email: cdromerog@udistrital.edu.co}
+\and
+\IEEEauthorblockN{Omar Esteban Pe\~na Sanchez}
+\IEEEauthorblockA{Dept. of Computer Engineering\\
+Universidad Distrital Francisco Jos\'e de Caldas\\
+Email: oepenas@udistrital.edu.co}}
 
 \maketitle
 
@@ -110,7 +129,7 @@ pressure (COP) under the feet moves under the centre of mass (COM) to keep it up
 cart moves under the pole. A fall is the COM leaving the base of support, which is the medical
 counterpart of the pole exceeding $12^\circ$. Figure~\ref{fig:mapping} shows the correspondence.
 
-\figc{0.86\textwidth}{fig_mapping}{The analogy that drives the transfer. Left: CartPole, the
+\figw{0.86\textwidth}{fig_mapping}{The analogy that drives the transfer. Left: CartPole, the
 domain of Workshops 1--5. Right: a patient standing on a moving platform during
 perturbation-based balance training, wearing a bilateral powered ankle exoskeleton (W6). The sway
 angle plays the role of the pole angle, the centre of pressure (COP) the role of the cart position,
@@ -376,12 +395,14 @@ must have reliable labels, and a controller must be tested against its worst rea
 on average.
 
 \begin{table}[!t]
-\caption{Original Domain (CartPole Failure Prediction): Cumulative Test Results of Workshops 1--5 on the Same 5,330 Test States (Threshold Selected on Validation; W5: Mean of Three Seeds)}
+\caption{Original Domain (CartPole Failure Prediction): Cumulative Test Results of Workshops 1--5 on the Same 5,330 Test States (Threshold Selected on Validation; W5: Mean of Three Seeds). ROC, PR: Areas Under the ROC and Precision--Recall Curves}
 \label{tab:original}
 \centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
 \begin{tabular}{llcccc}
 \hline
-\textbf{WS} & \textbf{Model} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Recall} & \textbf{F1} \\ \hline
+\textbf{WS} & \textbf{Model} & \textbf{ROC} & \textbf{PR} & \textbf{Rec.} & \textbf{F1} \\ \hline
 \input{../runs/workshop6/generated/tab_original.tex}
 \end{tabular}
 \end{table}
@@ -406,7 +427,7 @@ offset, drifting and dropping sensors.
 \item CartPole is left--right symmetric, whereas a foot is not.
 \end{enumerate}
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Transfer Map: Workshop Components, Their Medical Role and the Strategies Tested}
 \label{tab:components}
 \centering
@@ -420,15 +441,17 @@ W3 & DQN, 4-D state, 2 actions, $\pm$10~N push & Assist controller, $\pm$50~N\,m
 W4 & $\beta$-VAE trained on safe states (recon + KL score) & Unsupervised monitor of abnormal balance & Zero-shot; fine-tuned on normal standing; scratch \\ \hline
 W5 & Adversarial-agent WGAN-GP: sensor-spoofing attacker and physics-informed critic of $16\times5$ windows & (a) critic of a cWGAN-GP of synthetic pre-fall windows; (b) critic of the perturbation GAN of an adversarial agent; the adversarial-agent method & (a) W5 critic init vs.\ scratch; (b) W5 critic layers copied, first convolution replaced (1 channel) \\ \hline
 \end{tabular}
-\end{table}
+\end{table*}
 
 \subsection{Virtual Patients, Protocol and Dataset}
 \label{sec:data}
 \textbf{Body and neuromuscular model.} Each patient is a single-link inverted pendulum about the
 ankle:
 \begin{equation}
-J\ddot\theta = mgh\sin\theta-\tau_{ankle}+\tau_{pert},\qquad
-\tau_{ankle}=\mathrm{clip}\!\left(\tau_{human}+\tau_{exo},\, mg\,x_{heel},\, mg\,x_{toe}\right).
+\begin{aligned}
+J\ddot\theta &= mgh\sin\theta-\tau_{ankle}+\tau_{pert},\\
+\tau_{ankle} &= \mathrm{clip}\!\left(\tau_{human}+\tau_{exo},\, mg\,x_{heel},\, mg\,x_{toe}\right).
+\end{aligned}
 \label{eq:dyn}
 \end{equation}
 The terms are as follows:
@@ -476,17 +499,19 @@ The positive rate is \posRateTest\% of the test windows, so the classes are stro
 as for a rare disease.
 
 \begin{table}[!t]
-\caption{Virtual-Patient Dataset (Patient-Level Split; Windows = 50~Hz Steps With a Full 0.32~s History After Calibration)}
+\caption{Virtual-Patient Dataset (Patient-Level Split; Windows = 50~Hz Steps With a Full 0.32~s History After Calibration). Pat.: Patients; Back.: Share of Falls That Are Backward; Pos.: Positive Windows}
 \label{tab:dataset}
 \centering
+\footnotesize
+\setlength{\tabcolsep}{2.8pt}
 \begin{tabular}{lccccccc}
 \hline
-\textbf{Split} & \textbf{Patients} & \textbf{Trials} & \textbf{Falls (\%)} & \textbf{Backward (\%)} & \textbf{Minutes} & \textbf{Windows} & \textbf{Positives (\%)} \\ \hline
+\textbf{Split} & \textbf{Pat.} & \textbf{Trials} & \textbf{Falls \%} & \textbf{Back.\ \%} & \textbf{Min.} & \textbf{Windows} & \textbf{Pos.\ \%} \\ \hline
 \input{../runs/workshop6/generated/tab_dataset.tex}
 \end{tabular}
 \end{table}
 
-\figc{\textwidth}{fig_data}{Dataset. (a) A test trial: sway and COP as fractions of the patient's
+\figw{\textwidth}{fig_data}{Dataset. (a) A test trial: sway and COP as fractions of the patient's
 limits of stability ($\pm1$ = edge of the foot), platform acceleration, the calibration second and
 the 0.5~s positive label before the fall. (b) Fall rate without assistance by impairment and
 difficulty. (c) Share of backward falls by impairment: only weakness, which limits the
@@ -522,7 +547,7 @@ consumer-grade trials, preprocessing lowered the RMS sway error from \preSwayRaw
 \preSwayProc$^\circ$ and the COP error from \preCopRaw{} to \preCopProc~cm (Fig.~\ref{fig:prep}).
 The ``raw'' ablation feeds the encoder, gyroscope and insole values directly, with global z-scores.
 
-\figc{\textwidth}{fig_preprocessing}{Medical-specific preprocessing on a consumer-grade device.
+\figw{\textwidth}{fig_preprocessing}{Medical-specific preprocessing on a consumer-grade device.
 (a) The raw encoder carries an unknown zero offset that the calibration second removes. (b) The
 insole loses samples (zeros); the processed COP holds the last valid value and is filtered
 causally. (c) RMS error against the true sway and COP over eight trials.}{fig:prep}
@@ -586,12 +611,12 @@ exceeds its F1 threshold, and keeps it on for 0.5~s after the last alarm.
 Figure~\ref{fig:transfer} and Table~\ref{tab:master} compare every fall-warning method on the
 \nPatTest{} test patients. Figure~\ref{fig:training} shows the training curves.
 
-\figc{\textwidth}{fig_transfer}{Fall warning on the test cohort. Left: AUPRC (precision--recall
+\figw{\textwidth}{fig_transfer}{Fall warning on the test cohort. Left: AUPRC (precision--recall
 area; the positive rate is \posRateTest\%). Right: share of falls preceded by an alarm at least
 200~ms in advance, at the validation F1 threshold. Bars with error bars are means $\pm$ standard
 deviation over three seeds.}{fig:transfer}
 
-\figc{0.92\textwidth}{fig_training}{Validation AUPRC per epoch of the W2 LSTM initialised from
+\figw{0.92\textwidth}{fig_training}{Validation AUPRC per epoch of the W2 LSTM initialised from
 CartPole (fine-tuned) or at random, three seeds each. (a) Full training cohort; the frozen-encoder
 run is also shown. (b) Only 16 training patients; the blue run fine-tunes with a 10$\times$ smaller
 learning rate.}{fig:training}
@@ -699,7 +724,7 @@ Designs: Mean $\pm$ Std (Other Columns: Mean).}
 \end{tabular}}
 \end{table*}
 
-\figc{0.92\textwidth}{fig_roc_pr}{Test ROC (log false-positive axis) and precision--recall curves.
+\figw{0.92\textwidth}{fig_roc_pr}{Test ROC (log false-positive axis) and precision--recall curves.
 With 1.3\% positives the PR curve separates methods that look alike on the ROC.}{fig:rocpr}
 
 \subsection{Discrimination and Operating Points}
@@ -733,7 +758,7 @@ The operating point is therefore a clinical choice between a missed fall (the ha
 line of defence) and alarm fatigue. We recommend that each site set it from this table during
 commissioning, as part of the PCCP of Section~\ref{sec:deploy}.
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Threshold Analysis of the Fine-Tuned LSTM (Test Cohort): Window-Level and Event-Level Metrics}
 \label{tab:sweep}
 \centering
@@ -742,9 +767,9 @@ commissioning, as part of the PCCP of Section~\ref{sec:deploy}.
 \textbf{Thr.} & \textbf{Sens} & \textbf{Spec} & \textbf{PPV} & \textbf{NPV} & \textbf{Falls warned} & \textbf{Warned $\geq$200 ms} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
 \input{../runs/workshop6/generated/tab_sweep.tex}
 \end{tabular}
-\end{table}
+\end{table*}
 
-\figc{0.92\textwidth}{fig_threshold}{Threshold analysis of the fine-tuned LSTM. (a) Window-level
+\figw{0.92\textwidth}{fig_threshold}{Threshold analysis of the fine-tuned LSTM. (a) Window-level
 sensitivity, specificity, PPV and NPV. (b) Event level: share of falls warned (at all, and at least
 200~ms ahead) and false alarms per hour (log scale), with the two validation operating points.}{fig:threshold}
 
@@ -759,7 +784,7 @@ conservative therapist who would act only when the risk exceeds 50\% still gains
 With the as-trained, inflated probabilities the net benefit turns negative above $p_t\approx0.55$,
 which is one more reason to recalibrate.
 
-\figc{0.92\textwidth}{fig_calibration}{(a) Reliability diagram of the fine-tuned LSTM, as trained
+\figw{0.92\textwidth}{fig_calibration}{(a) Reliability diagram of the fine-tuned LSTM, as trained
 and after Platt recalibration on validation. (b) Decision curve (net benefit against the threshold
 probability).}{fig:calib}
 
@@ -804,7 +829,7 @@ patients, and Fig.~\ref{fig:rltrain} the RL training curves on the validation co
 \end{tabular}}
 \end{table*}
 
-\figc{\textwidth}{fig_controllers}{Controllers on the test cohort: fall rate per trial, mean
+\figw{\textwidth}{fig_controllers}{Controllers on the test cohort: fall rate per trial, mean
 assist torque and RMS torque rate (log scale). Error bars: standard deviation over three seeds.}{fig:controllers}
 
 \textbf{Published baselines.} Without assistance, \ctrlNoneFall{} of the trials end in a fall
@@ -873,13 +898,13 @@ to no assistance (PPO to the best DQN-5 seed) without being told what a damper i
 a strong baseline, and any learned controller must be compared against it before it is considered
 for clinical use.
 
-\figc{\textwidth}{fig_trajectories}{Two test patients in a high-difficulty trial (grey: platform
+\figw{\textwidth}{fig_trajectories}{Two test patients in a high-difficulty trial (grey: platform
 acceleration). Top: sway angle; bottom: assist torque. The zero-shot CartPole agent (yellow)
 saturates the torque and topples both patients. The tuned PD (black) damps the response with small
 torques. The DQN-5 (orange) avoids the falls with a switching pattern. PPO (purple) fails for the
 patient with weakness.}{fig:traj}
 
-\figc{0.92\textwidth}{fig_rl_training}{Validation fall rate and mean assist torque during RL
+\figw{0.92\textwidth}{fig_rl_training}{Validation fall rate and mean assist torque during RL
 training (three seeds per design). The W3 initialisation gives no head start: two of the three
 fine-tuned DQN-5 runs start at 100\% falls.}{fig:rltrain}
 
@@ -904,7 +929,7 @@ library waveforms under the same constraints and with an adversary that searches
 directly. This is the adversarial-agent idea of W5 and of RARL \cite{pinto2017}, used here for testing rather
 than training.
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Adversarial Stress Test on the Test Cohort (One Perturbation of 1.5~m\,s$^{-2}$ Peak, Zero Net Velocity Change). Fall Rate Under Random Library Perturbations (Mean and Worst of 32), the GAN-Latent Adversary and the Raw-Waveform Adversary; Realism of the Adversarial Waveforms: Percentile of Their Critic Score Among 4,000 Real Library Waveforms.}
 \label{tab:stress}
 \centering
@@ -913,9 +938,9 @@ than training.
 \textbf{Controller} & \textbf{Random} & \textbf{Worst random} & \textbf{GAN adv.} & \textbf{Raw adv.} & \textbf{Realism GAN (pct.)} & \textbf{Realism raw (pct.)} \\ \hline
 \input{../runs/workshop6/generated/tab_stress.tex}
 \end{tabular}
-\end{table}
+\end{table*}
 
-\figc{\textwidth}{fig_gan}{W5 transfer. (a) Fr\'echet distance of synthetic pre-fall windows to
+\figw{\textwidth}{fig_gan}{W5 transfer. (a) Fr\'echet distance of synthetic pre-fall windows to
 real validation windows during cWGAN-GP training, with the critic warm-started from W5 and from scratch. (b) Real
 (blue) and synthetic (orange) pre-fall sway traces. (c) Library perturbations (grey) and the
 adversarial waveforms found against three controllers. (d) Test fall rate under random, GAN-latent
@@ -1013,7 +1038,7 @@ windows with a large assist do raise more alarms (\alarmHighAssist\% against \al
 a small assist), but these are the moments right after a perturbation, when the body really is
 closer to its limit.
 
-\figc{\textwidth}{fig_xai_global}{Global integrated-gradient analysis of the fine-tuned LSTM on the
+\figw{\textwidth}{fig_xai_global}{Global integrated-gradient analysis of the fine-tuned LSTM on the
 test cohort. (a) Share of absolute attribution per channel in pre-fall and safe windows. (b)
 Attribution over the 16 steps of the window (0 = current step). (c) Faithfulness: drop of the fall
 risk when the top-\delK{} attributed cells, \delK{} random cells or one whole channel are replaced
@@ -1025,12 +1050,12 @@ Figure~\ref{fig:igcases} shows 12 test windows: four true positives, three false
 false positives and two true negatives during a perturbation. Table~\ref{tab:cases} summarises our
 reading of each case.
 
-\figc{\textwidth}{fig_ig_cases}{Twelve test windows. Top of each panel: sway (fraction of the
+\figw{\textwidth}{fig_ig_cases}{Twelve test windows. Top of each panel: sway (fraction of the
 limit), sway velocity and COP over the 0.32~s window; title: outcome, predicted risk and time to the
 fall. Bottom: integrated-gradient attribution per channel and time step (red raises the risk, blue
 lowers it).}{fig:igcases}
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Qualitative Review of the 12 Explained Test Windows (Kin.\ = Share of Attribution on Sway + Sway Velocity; XcoM = Extrapolated COM as a Fraction of the Limit at the Last Step)}
 \label{tab:cases}
 \centering
@@ -1041,7 +1066,7 @@ lowers it).}{fig:igcases}
 \textbf{\#} & \textbf{Type} & \textbf{Risk} & \textbf{To fall (s)} & \textbf{Side} & \textbf{Top channel} & \textbf{Kin.} & \textbf{Assist} & \textbf{Dropout} & \textbf{Accel.} & \textbf{XcoM} & \textbf{Reading} \\ \hline
 \input{../runs/workshop6/generated/tab_cases.tex}
 \end{tabular}}
-\end{table}
+\end{table*}
 
 \subsection{Explanation Failure Modes}
 The review of Table~\ref{tab:cases} and of all \fpCount{} false-positive test windows shows
@@ -1088,7 +1113,7 @@ behaviour explains both its higher fall rate and its vulnerability to well-timed
 These maps make each learned policy auditable in the clinician's own vocabulary of stiffness and
 damping before it touches a patient.
 
-\figc{\textwidth}{fig_policy_maps}{Policy maps: assist torque over sway (fraction of the limit) and
+\figw{\textwidth}{fig_policy_maps}{Policy maps: assist torque over sway (fraction of the limit) and
 sway velocity, with the COP at the reference, for one test patient. Red = plantarflexion
 (pull back), blue = dorsiflexion (pull forward).}{fig:policy}
 
@@ -1100,7 +1125,7 @@ Table~\ref{tab:ablation} changes one component of the main design at a time. Eve
 design (\LstmFinetuneAUPRCsd{} AUPRC) is the yardstick for which differences are real. The brief
 asks four questions; the answers follow.
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Ablations of the Fall Predictor (Test Cohort, Seed 42). $\Delta$ = AUPRC Change Against the Main Design (A0); Seed Std of A0 = \LstmFinetuneAUPRCsd. Event Metrics at Each Model's Validation F1 Threshold.}
 \label{tab:ablation}
 \centering
@@ -1110,7 +1135,7 @@ asks four questions; the answers follow.
 \textbf{ID} & \textbf{Change} & \textbf{AUPRC} & \textbf{$\Delta$} & \textbf{Warned $\geq$200 ms} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
 \input{../runs/workshop6/generated/tab_ablation.tex}
 \end{tabular}}
-\end{table}
+\end{table*}
 
 \textbf{(1) Domain-transferred architecture versus training from scratch (A1).} With the full
 cohort, random initialisation costs \ablAOneADelta{} AUPRC (A1a). That is within about two seed
@@ -1358,7 +1383,7 @@ The brief asks whether the model performs equally across subgroups. Here the nat
 sex, age group, impairment, sensor grade and body mass, all balanced by construction in the test
 cohort (Table~\ref{tab:subgroups}, Fig.~\ref{fig:subgroups}). Two kinds of disparity appear.
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Fall-Warning Performance by Subgroup (Fine-Tuned LSTM, Test Cohort, Validation F1 Threshold)}
 \label{tab:subgroups}
 \centering
@@ -1368,9 +1393,9 @@ cohort (Table~\ref{tab:subgroups}, Fig.~\ref{fig:subgroups}). Two kinds of dispa
 \textbf{Group} & \textbf{Level} & \textbf{Patients} & \textbf{Falls} & \textbf{AUPRC} & \textbf{Sens} & \textbf{Spec} & \textbf{PPV} & \textbf{Warned $\geq$200 ms} & \textbf{Lead (s)} & \textbf{FA/h} \\ \hline
 \input{../runs/workshop6/generated/tab_subgroups.tex}
 \end{tabular}}
-\end{table}
+\end{table*}
 
-\figc{\textwidth}{fig_subgroups}{Fairness audit. (a--b) Fall warning by subgroup: share of falls
+\figw{\textwidth}{fig_subgroups}{Fairness audit. (a--b) Fall warning by subgroup: share of falls
 warned $\geq$200~ms ahead and false alarms per hour. (c) Fall rate of four controllers by body-mass
 tertile.}{fig:subgroups}
 

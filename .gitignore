@@ -29,5 +29,6 @@ Workshop_*.pdf
 # LaTeX build artefacts in report/ (old build dir)
 report/
 
-# Workshop 6: PneumoniaMNIST files are downloaded from Zenodo (not redistributed here)
-data/medical/
+# Workshop 6: large simulated arrays, regenerated deterministically by
+# python src/w6/medical_preprocessing.py (cohort.csv / trials.csv / splits.json ARE committed)
+data/robotics/cache/

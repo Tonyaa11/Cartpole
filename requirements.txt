@@ -15,7 +15,7 @@ seaborn>=0.12
 jupyter>=1.0
 nbformat>=5.9
 
-# Workshops 2-4 (deep models: LSTM, DQN, autoencoders)
+# Workshops 2-6 (deep models: LSTM, DQN, autoencoders, GANs, PPO)
 torch>=2.0
 tensorboard>=2.14
 
@@ -25,8 +25,6 @@ gymnasium>=1.0
 # Workshop 4 (UMAP projection of the latent spaces)
 umap-learn>=0.5
 
-# Workshop 5 (Frechet distance: matrix square root)
+# Workshops 5-6 (Frechet distance: matrix square root; W6: causal Butterworth
+# filters of the exoskeleton sensors, Spearman correlations)
 scipy>=1.10
-
-# Workshop 6 (X-ray contrast normalisation: CLAHE)
-scikit-image>=0.21

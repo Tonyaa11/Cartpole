@@ -46,6 +46,14 @@ a **virtual-patient cohort** from published physiological ranges (deterministic,
 | Task 2 | Assist control: torque command every 20 ms (the CartPole decision period) |
 | Files | `data/robotics/cohort.csv`, `trials.csv`, `splits.json` (committed); `data/robotics/cache/*.npz` (~100 MB, git-ignored, rebuilt in ~20 s by `python src/w6/medical_preprocessing.py`) |
 
+Sources of the physiological parameters of the virtual cohort (the "medical dataset links" asked by the W6 brief):
+
+- Winter, D. A. (1995). Human balance and posture control during standing and walking. *Gait & Posture*, 3(4), 193–214 — anthropometry (mass, COM height, inertia, foot length) of the inverted-pendulum model.
+- Peterka, R. J. (2002). Sensorimotor integration in human postural control. *J. Neurophysiol.*, 88(3), 1097–1118. [doi:10.1152/jn.2002.88.3.1097](https://doi.org/10.1152/jn.2002.88.3.1097) — delayed PD neural control; total ankle stiffness 1.30–1.55 mgh.
+- Loram, I. D., & Lakie, M. (2002). Direct measurement of human ankle stiffness during quiet standing. *J. Physiol.*, 545(3), 1041–1053. [doi:10.1113/jphysiol.2002.025049](https://doi.org/10.1113/jphysiol.2002.025049) — intrinsic ankle stiffness (~0.7 mgh).
+- Mahboobin, A., Loughlin, P. J., & Redfern, M. S. (2007). A model-based approach to attention and sensory integration in postural control of older adults. *Neurosci. Lett.*, 429(2–3), 147–151. [doi:10.1016/j.neulet.2007.10.004](https://doi.org/10.1016/j.neulet.2007.10.004) — neural delay and its increase with age.
+- Raz, D., Joshi, V., Umberger, B. R., & Ozay, N. (2024). Ankle exoskeletons may hinder standing balance in simple models of older and younger adults. [arXiv:2408.05418](https://arxiv.org/abs/2408.05418) — plantarflexor/dorsiflexor strength and the ±2×25 N·m exoskeleton limit.
+
 ---
 
 ## 2. Requirements
