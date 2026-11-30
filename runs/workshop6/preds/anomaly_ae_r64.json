@@ -1,8 +1,0 @@
-{
-  "method": "AE anomaly detection (normal-only)",
-  "source": "W4",
-  "strategy": "unsupervised",
-  "res": 64,
-  "seed": 42,
-  "val_auc": 0.5737217937732078
-}
