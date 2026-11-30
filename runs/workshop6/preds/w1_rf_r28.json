@@ -1,9 +1,0 @@
-{
-  "method": "Random Forest",
-  "source": "W1",
-  "strategy": "method reuse",
-  "res": 28,
-  "seed": 42,
-  "val_auc": 0.9904503475197561,
-  "train_time_s": 42.19581365585327
-}

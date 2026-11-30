@@ -1,9 +1,0 @@
-{
-  "method": "Logistic Regression",
-  "source": "W1",
-  "strategy": "method reuse",
-  "res": 28,
-  "seed": 42,
-  "val_auc": 0.9928210987336952,
-  "train_time_s": 0.16543030738830566
-}
