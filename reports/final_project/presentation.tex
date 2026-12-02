@@ -1,0 +1,438 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% ------------------------------------------------------------------ theme ---
+\usetheme{Madrid}
+\usecolortheme{default}
+\definecolor{mainblue}{HTML}{2a78d6}
+\definecolor{mainorange}{HTML}{eb6834}
+\definecolor{mainaqua}{HTML}{1baf7a}
+\definecolor{mainyellow}{HTML}{eda100}
+\definecolor{mainink}{HTML}{0b0b0b}
+\definecolor{maingray}{HTML}{9a9993}
+\setbeamercolor{palette primary}{bg=mainblue,fg=white}
+\setbeamercolor{palette secondary}{bg=mainblue!80,fg=white}
+\setbeamercolor{palette tertiary}{bg=mainblue!60,fg=white}
+\setbeamercolor{palette quaternary}{bg=mainblue,fg=white}
+\setbeamercolor{structure}{fg=mainblue}
+\setbeamercolor{section in toc}{fg=mainblue}
+\setbeamercolor{alerted text}{fg=mainorange}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+% ---------------------------------------------------------------- packages ---
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\graphicspath{{../../runs/final/figures/}{figures/}}
+\newcommand{\gendir}{../../runs/final/generated/}
+\input{\gendir macros.tex}
+
+% ------------------------------------------------------------------- meta ---
+\title[Multi-Agent Game Playing]{Multi-Agent Game Playing\\[4pt]
+  \large Push-and-Balance: Self-Play Learning in CartPole}
+\subtitle{Machine Learning — Final Project · Group 5 · Team 5}
+\author[Torres · Romero · Peña]{%
+  Miguel~Ángel Torres Ramírez \and
+  Cristian~David Romero Gil \and
+  Omar~Esteban Peña Sánchez}
+\institute[UDFJC]{%
+  Computer Engineering Program\\
+  Universidad Distrital Francisco José de Caldas\\
+  Bogotá, Colombia}
+\date{Semester 2026-III}
+
+% ================================================================== SLIDES ==
+\begin{document}
+
+% -------------------------------------------------------------- title slide --
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ------------------------------------------------------------------ outline --
+\begin{frame}{Agenda}
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+% ==================================================================
+\section{The Game}
+% ==================================================================
+
+\begin{frame}{Push-and-Balance: The Problem}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \textbf{A CartPole game with adversarial agents}\\[6pt]
+      Three agent \textit{roles} interact simultaneously:
+      \begin{itemize}
+        \item \textcolor{mainaqua}{\textbf{Balancer}} — keeps the pole upright
+        \item \textcolor{mainblue}{\textbf{Guardian}} — predicts incoming pushes and assists
+        \item \textcolor{mainorange}{\textbf{Pusher}} — sends force impulses to knock the pole
+      \end{itemize}
+      \vspace{8pt}
+      \textbf{Why multi-agent?}
+      \begin{itemize}
+        \item Cooperative pair \emph{vs.} adversarial pusher
+        \item Each agent's optimal strategy depends on the others
+        \item Non-stationary: opponents improve over time
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \includegraphics[width=\textwidth]{fig_episode.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================
+\section{System Architecture}
+% ==================================================================
+
+\begin{frame}{System Architecture}
+  \begin{center}
+    \includegraphics[width=0.88\textwidth]{fig_architecture.png}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Workshop Integration}
+  \begin{center}
+    \includegraphics[width=0.82\textwidth]{fig_integration.png}
+  \end{center}
+  \vspace{-4pt}
+  \begin{center}
+    \footnotesize All six workshops contribute to the system.
+  \end{center}
+\end{frame}
+
+\begin{frame}{How Each Workshop Connects}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}
+        \item[\textbf{W1}] Heuristic agents: Random, Greedy \& Minimax pushers; PD balancer; XcoM guardian
+        \vspace{4pt}
+        \item[\textbf{W2}] LSTM risk model for perception; feature embedding for guardian and pusher
+        \vspace{4pt}
+        \item[\textbf{W3}] DQN balancer as generation-0 seed; PPO actor-critic for all learners
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}
+        \item[\textbf{W4}] Autoencoder latent features expand the perception vector (W2+W4)
+        \vspace{4pt}
+        \item[\textbf{W5}] GAN push vocabulary: \textbf{\ImpulseGan}\,N$\cdot$m impulses; realism score \textbf{\RealismGan}
+        \vspace{4pt}
+        \item[\textbf{W6}] Rehab session: balancer $\to$ therapist, guardian $\to$ exoskeleton controller
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================
+\section{Training: Self-Play}
+% ==================================================================
+
+\begin{frame}{Self-Play Training Scheme}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \textbf{Fictitious self-play (PSRO-style)}\\[6pt]
+      Each generation $k$ has two phases:
+      \begin{enumerate}
+        \item \textcolor{mainorange}{\textbf{Pusher phase}} — learns best response
+              against team pool $\{0,\ldots,k-1\}$
+        \item \textcolor{mainaqua}{\textbf{Team phase}} — balancer + guardian learn
+              together against pusher pool $\{0,\ldots,k\}$
+      \end{enumerate}
+      \vspace{6pt}
+      Sampling: 50\% newest opponent, 50\% uniformly older ones.\\[6pt]
+      \textbf{Result:} agents meet increasingly skilled opponents without forgetting earlier ones.\\[6pt]
+      \footnotesize Training time: \textbf{\TrMinMinutes–\TrMaxMinutes min} per variant (seed 42).
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \includegraphics[width=\textwidth]{fig_codebook.png}
+      \footnotesize\centering GAN push vocabulary (W5)
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Learning Curves: Evidence of Learning}
+  \begin{center}
+    \includegraphics[width=0.92\textwidth]{fig_learning_curves.png}
+  \end{center}
+  \vspace{-6pt}
+  \footnotesize
+  Gen-0 W3 DQN alone: \textbf{100\%} fall rate vs.\ all pushers $\to$
+  Learned team (gen 6): \textbf{\FinalTeamMean\%} survival (mean over 3 seeds).
+\end{frame}
+
+% ==================================================================
+\section{Emergent Behavior}
+% ==================================================================
+
+\begin{frame}{Arms Race Dynamics (Emergent!)}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \includegraphics[width=\textwidth]{fig_armsrace.png}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \textbf{Neither side explicitly programmed to escalate.}\\[8pt]
+      \begin{itemize}
+        \item Team survives \textbf{\ArmsTeamAfter\%} vs.\ same/older pushers
+        \item Only \textbf{\ArmsPusherAfter\%} vs.\ newer pushers
+        \item Previous-gen team: \textbf{\ArmsPrevTeam\%} survival
+      \end{itemize}
+      \vspace{8pt}
+      Each generation forces the other side to improve — a classic evolutionary arms race, arising purely from the reward structure.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Emergent Strategies}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\textwidth]{fig_strategy_pusher.png}
+      \footnotesize\centering Pusher strategy evolution across generations
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{What the agents \emph{discovered}:}\\[6pt]
+      \textbf{Pusher:}
+      \begin{itemize}
+        \item Barrage tactic: \textbf{\PushEarlyLast\%} of launches in first 2 s
+        \item Specialises on 2 GAN shapes: \textbf{\PushTopTwoShareLast\%} of budget
+      \end{itemize}
+      \vspace{6pt}
+      \textbf{Guardian:}
+      \begin{itemize}
+        \item Learned an XcoM-like rule: assist peaks \textbf{\CoordAssistPeakDelay\,s} after push
+        \item Assist rate: \textbf{\CoordAssistHighRisk\%} at high-risk moments vs.\ \textbf{\CoordAssistLowRisk\%} at low-risk
+      \end{itemize}
+      \vspace{6pt}
+      \textbf{Balancer:}
+      \begin{itemize}
+        \item Becomes dependent on the guardian — fall rate jumps from \textbf{\BlLearnedteamMean\%} to \textbf{\BlLearnedbalancerneverMean\%} without it
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Guardian--Balancer Coordination}
+  \begin{center}
+    \includegraphics[width=0.88\textwidth]{fig_coordination.png}
+  \end{center}
+  \vspace{-4pt}
+  \footnotesize The guardian learns to anticipate and react to pushes — not explicitly programmed.
+\end{frame}
+
+% ==================================================================
+\section{Game Theory}
+% ==================================================================
+
+\begin{frame}{Nash Equilibria of the Meta-Game}
+  \begin{columns}[T]
+    \begin{column}{0.54\textwidth}
+      \includegraphics[width=\textwidth]{fig_nash.png}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \textbf{Empirical meta-game analysis}\\[8pt]
+      Nash equilibrium survival values:\\[4pt]
+      \begin{itemize}
+        \item Seed 42: \textbf{\NashValueFourTwo\%}
+        \item Seed 7: \textbf{\NashValueSeven\%}
+        \item Seed 99: \textbf{\NashValueNineNine\%}
+      \end{itemize}
+      \vspace{8pt}
+      \textbf{Rule-based agents receive 0\% equilibrium weight} — learned agents dominate the meta-game.\\[8pt]
+      \footnotesize \BRPureCount\ pure-strategy Nash pairs found (seed 42).
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Pareto Frontier}
+  \begin{center}
+    \includegraphics[width=0.78\textwidth]{fig_pareto.png}
+  \end{center}
+  \vspace{-4pt}
+  \footnotesize \ParetoCount\ Pareto-optimal matchups; \ParetoLearnedOn\ of them involve learned agents on at least one side.
+\end{frame}
+
+% ==================================================================
+\section{Ablation Study}
+% ==================================================================
+
+\begin{frame}{Ablation Study: What Matters Most?}
+  \begin{center}
+    \includegraphics[width=0.90\textwidth]{fig_ablations.png}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Ablation Results (Team fall rate vs.\ learned pusher)}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    \textbf{Variant} & \textbf{Team falls} & \textbf{vs.\ Full system} \\
+    \midrule
+    Full system (main)              & \AbMainTeamLearned\%    & — \\
+    \rowcolor{mainorange!15}
+    No self-play (gen-0 opponents)  & \AbNoselfplayTeamLearned\%  & $\times$3.0 \\
+    \rowcolor{mainorange!15}
+    No guardian (2 agents)          & \AbNoguardianTeamLearned\%  & $\times$3.0 \\
+    No GAN vocabulary (pulses)      & \AbNoganTeamLearned\%   & $\times$1.4 \\
+    No W2/W4 perception             & \AbNopercTeamLearned\%  & $\times$0.3 \\
+    Linear policies (no DL)         & \AbLinearTeamLearned\%  & $\times$1.6 \\
+    Balancer from W3 DQN            & \AbWThreeinitTeamLearned\%  & $\times$0.8 \\
+    \bottomrule
+  \end{tabular}\\[8pt]
+  \footnotesize \textcolor{mainorange}{\textbf{Self-play and the guardian are the two most critical components.}}\\
+  Removing either raises team falls by 3$\times$.
+\end{frame}
+
+% ==================================================================
+\section{Baselines \& Robustness}
+% ==================================================================
+
+\begin{frame}{Comparison Against W1 Baselines}
+  \begin{center}
+    \includegraphics[width=0.88\textwidth]{fig_baselines.png}
+  \end{center}
+  \vspace{-4pt}
+  \footnotesize Learned team: \textbf{\BlLearnedteamMean\%} mean fall rate vs.\ heuristic team (PD+XcoM): \textbf{\HeurTeamVsHeur\%}.
+\end{frame}
+
+\begin{frame}{Robustness \& Scalability}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \includegraphics[width=\textwidth]{fig_robustness.png}
+      \footnotesize\centering Robustness under physics shifts
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \includegraphics[width=\textwidth]{fig_scalability.png}
+      \footnotesize\centering Scalability: 1–3 pushers
+    \end{column}
+  \end{columns}
+  \vspace{6pt}
+  \footnotesize
+  Worst shift: \textbf{\RbWorstShiftLearned} ($+$\RbWorstShiftLearnedFall\% falls).
+  With 2 pushers: \ScTwoOwnFall\% falls ($\approx$1 pusher). With 3: \ScThreeOwnFall\% falls.
+\end{frame}
+
+% ==================================================================
+\section{Medical Application (W6)}
+% ==================================================================
+
+\begin{frame}{W6: Rehabilitation Session}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \textbf{Domain transfer to medical robotics}\\[6pt]
+      \begin{itemize}
+        \item \textbf{Balancer} $\to$ physical therapist (applies perturbations)
+        \item \textbf{Guardian} $\to$ exoskeleton controller (assists patient)
+        \item \textbf{CartPole} $\to$ patient balance model (W1 risk model)
+      \end{itemize}
+      \vspace{8pt}
+      Two training modes:
+      \begin{itemize}
+        \item \textit{Clinical}: progressive difficulty
+        \item \textit{Stress}: maximises training load
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\textwidth]{fig_rehab_trace.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Rehab Results: Falls per Trial}
+  \begin{center}
+    \includegraphics[width=0.86\textwidth]{fig_rehab_grid.png}
+  \end{center}
+  \vspace{-4pt}
+  \footnotesize
+  Learned clinical team: \textbf{\RhLearnedclinicalsFourTwoXProtocolFalls\%} falls (protocol therapist) vs.\
+  no-assist baseline: \textbf{\RhNoassistXProtocolFalls\%} falls.
+\end{frame}
+
+% ==================================================================
+\section{Lessons Learned}
+% ==================================================================
+
+\begin{frame}{Failure Analysis}
+  \begin{center}
+    \includegraphics[width=0.88\textwidth]{fig_failures.png}
+  \end{center}
+  \vspace{-4pt}
+  \footnotesize
+  \FailDuringPush\% of falls happen \emph{during} a push window.
+  Most common failure mode: \textbf{\FailExampleMode} (cart hits boundary \FailExampleTime\,s into episode).
+\end{frame}
+
+\begin{frame}{Lessons Learned}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{What worked:}
+      \begin{itemize}
+        \item Self-play is \emph{essential} — without it, the team overfits to gen-0 pushers
+        \item The guardian adds real value: 3$\times$ fewer falls vs.\ 2-agent game
+        \item GAN push vocabulary (W5) matters for the \emph{pusher} — without it pusher can't challenge the learned team
+        \item Domain transfer to rehab is natural: same cooperative structure
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{What surprised us:}
+      \begin{itemize}
+        \item Arms race was not programmed — it emerged from the generation structure
+        \item Guardian independently re-discovered an XcoM-like rule (biomechanics baseline)
+        \item Balancer \emph{specialises} and becomes dependent on the guardian
+        \item W3 DQN initialisation did \emph{not} help — random init converges equally well
+        \item Training time: only \TrMinMinutes–\TrMaxMinutes min for the full multi-agent system
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================
+\section{Conclusions}
+% ==================================================================
+
+\begin{frame}{Conclusions}
+  \begin{block}{System}
+    A three-role multi-agent game (Balancer + Guardian vs.\ Pusher) trained with
+    fictitious self-play over 6 generations integrates all six workshop techniques.
+  \end{block}
+
+  \begin{block}{Key Results}
+    \begin{itemize}
+      \item Learned team: \textbf{\FinalTeamMean\%} survival (from 0\% at gen 0)
+      \item Nash equilibrium value: \textbf{\NashValueMean\%} mean over seeds
+            (rule-based: 0\% weight)
+      \item Rehab: \textbf{\RhLearnedclinicalsFourTwoXProtocolFalls\%} falls vs.\
+            \textbf{\RhNoassistXProtocolFalls\%} with no assist
+    \end{itemize}
+  \end{block}
+
+  \begin{block}{Emergent Behaviors}
+    Arms race, pusher barrage tactic, guardian XcoM-like reflex, balancer--guardian
+    interdependence — none explicitly programmed.
+  \end{block}
+
+  \vspace{6pt}
+  \centering
+  \footnotesize Code: \texttt{github.com/Tonyaa11/Cartpole} · tag \texttt{v1.0-final}
+\end{frame}
+
+\begin{frame}[plain]
+  \begin{center}
+    {\Large \textbf{Thank you!}}\\[16pt]
+    {\large Questions?}\\[24pt]
+    \begin{tabular}{l}
+      Miguel Ángel Torres Ramírez\\
+      Cristian David Romero Gil\\
+      Omar Esteban Peña Sánchez\\[8pt]
+      \footnotesize Machine Learning · Group 5 · UDFJC · 2026-III
+    \end{tabular}
+  \end{center}
+\end{frame}
+
+\end{document}
