@@ -1,4 +1,4 @@
-# CartPole Machine Learning Project — Workshops 1–6
+# CartPole Machine Learning Project — Workshops 1–6 and Final Project
 
 **Course:** Machine Learning, Semester 2026-III — Universidad Distrital Francisco José de Caldas  
 **Group:** 5 | **Authors:** Miguel Angel Torres Ramirez, Cristian David Romero Gil, Omar Esteban Peña Sanchez
@@ -17,6 +17,7 @@ This repository covers six workshops that build progressively on the CartPole-v1
 | **W4** | Autoencoders & VAEs | AE / β-VAE / DAE, anomaly detection, latent analysis |
 | **W5** | GANs for adversarial agents (team assignment) | Vanilla GAN / WGAN-GP / cWGAN-GP whose generator is a sensor-spoofing attacker of the W3 DQN; physics-informed discriminator; augmentation of the W2 LSTM; adversarially trained DQN |
 | **W6** | Medical robotics control adaptation (final) | Fall warning + exoskeleton balance control on virtual patients, clinical metrics, integrated gradients, GAN adversary, deployment assessment |
+| **Final project** | Multi-agent game playing (Team 5) | *Push-and-Balance*: balancer + guardian vs pusher, PPO self-play with W1 heuristics, W2/W4 perception and a W5 GAN push vocabulary; game-theoretic analysis; the same roles as a rehab care team on the W6 patients (§11) |
 
 ### Dataset
 
@@ -159,6 +160,25 @@ Each workshop has a dedicated Colab notebook that clones the repository and runs
 │   │   ├── robust_dqn.py              #   adversarial training of the DQN + adaptive attacker
 │   │   ├── w5_common.py               #   clean DQN play, CartPole dynamics, residual detector, W2 features
 │   │   └── make_report_w5.py          #   figures, LaTeX tables and report numbers
+│   ├── agents/                        # Final project: learning and rule-based agents
+│   │   ├── ppo.py                     #   PPO actor-critic with semi-Markov GAE (options)
+│   │   ├── roles.py                   #   observations, networks, learners and snapshots per role
+│   │   ├── heuristics.py              #   W1-style PD / minimax / greedy / random agents, risk guardians
+│   │   └── dqn.py                     #   Double DQN (pilot, negative result)
+│   ├── environment/                   # Final project: the Push-and-Balance game
+│   │   ├── physics.py                 #   cart-pole with push and assist inputs (Lagrange)
+│   │   ├── perception.py              #   16-step window, W1 features, frozen W2 LSTM and W4 β-VAE
+│   │   ├── codebook.py                #   GAN / library / pulse push vocabularies
+│   │   ├── push_balance.py            #   vectorised three-role game
+│   │   ├── rollout.py                 #   synchronous runner (rosters, learners, options, traces)
+│   │   └── rehab_session.py           #   the same roles on the W6 virtual patients
+│   ├── evaluation/                    # Final project: game theory, rehab evaluation, report assets
+│   │   ├── gametheory.py              #   meta-game LPs (Nash, value, exploitability, cycles)
+│   │   ├── rehab_eval.py              #   held-out patient evaluation of the rehab session
+│   │   └── make_report_final.py       #   figures, LaTeX tables and report numbers
+│   ├── train.py                       # Final project: population self-play
+│   ├── train_rehab.py                 # Final project: rehab-session multi-agent fine-tuning
+│   ├── evaluate.py                    # Final project: comprehensive evaluation
 │   └── w6/                            # Workshop 6
 │       ├── balance_env.py             #   virtual patients, perturbation protocol, vectorised simulator
 │       ├── medical_preprocessing.py   #   causal sensor pipeline, limits-of-stability normalisation,
@@ -177,7 +197,8 @@ Each workshop has a dedicated Colab notebook that clones the repository and runs
 │   ├── workshop3_colab.ipynb          # W3: step-by-step Colab runner
 │   ├── workshop4_colab.ipynb          # W4: step-by-step Colab runner
 │   ├── workshop5_colab.ipynb          # W5: step-by-step Colab runner
-│   └── workshop6_colab.ipynb          # W6: step-by-step Colab runner
+│   ├── workshop6_colab.ipynb          # W6: step-by-step Colab runner
+│   └── final_project_colab.ipynb      # Final project: step-by-step Colab runner
 ├── checkpoints/
 │   ├── workshop2/model_best.pt        # best W2 LSTM (weights + scaler + threshold)
 │   ├── workshop3/agent_best.pt        # best W3 DQN agent
@@ -187,8 +208,10 @@ Each workshop has a dedicated Colab notebook that clones the repository and runs
 │   │                                  # (W4 reads the W2 model from workshop2/model_best.pt)
 │   ├── workshop5/                     # gan_vanilla_best.pt, gan_wgan_best.pt, gan_cwgan_best.pt (attackers),
 │   │                                  # dqn_robust.pt, runs/ (every GAN run), augment/ (retrained LSTMs)
-│   └── workshop6/                     # pred_*.pt (fall predictors), ctrl_*.pt (controllers),
-│                                      # vae_monitor_*.pt, gan_prefall_*.pt, gan_perturbation.pt
+│   ├── workshop6/                     # pred_*.pt (fall predictors), ctrl_*.pt (controllers),
+│   │                                  # vae_monitor_*.pt, gan_prefall_*.pt, gan_perturbation.pt
+│   └── final/                         # <variant>_s<seed>/gen<k>_<role>.pt (self-play snapshots),
+│                                      # rehab/<mode>_s<seed>/, codebook_*.npz, w1_risk_logreg.joblib
 ├── runs/
 │   ├── workshop1/                     # baseline_results_*.csv/.json, figures/
 │   ├── workshop2/                     # train_log_*.csv, eval_*.json, comparison_*.csv, tb/, figures/
@@ -197,8 +220,10 @@ Each workshop has a dedicated Colab notebook that clones the repository and runs
 │   ├── workshop5/                     # logs/ (train_*.csv, selection.json), quality_results.json,
 │   │                                  # augmentation_results.json, robust_results.json,
 │   │                                  # samples/ (snapshots every 10 epochs, CSV), figures/, generated/*.tex
-│   └── workshop6/                     # preds/ and logs/ of every run, medical_results.json,
-│                                      # explanations.json, stress_results.json, figures/, generated/*.tex
+│   ├── workshop6/                     # preds/ and logs/ of every run, medical_results.json,
+│   │                                  # explanations.json, stress_results.json, figures/, generated/*.tex
+│   └── final/                         # <variant>_s<seed>/ (config, episode log, summary), rehab/, logs/,
+│                                      # pilots/, results/ (evaluation), figures/, generated/*.tex
 ├── configs/
 │   └── sweep.json                     # W3: 6 DQN hyperparameter configurations
 ├── reports/
@@ -207,10 +232,12 @@ Each workshop has a dedicated Colab notebook that clones the repository and runs
 │   ├── group5_workshop3.tex / .pdf
 │   ├── group5_workshop4.tex / .pdf
 │   ├── group5_workshop5.tex / .pdf
-│   └── group5_medical_final_report.tex / .pdf   # Workshop 6 (final report)
+│   ├── group5_medical_final_report.tex / .pdf   # Workshop 6 (final report)
+│   └── final_project/                 # Final project: 5 documents (.tex + .pdf), sections/, refs.bib
 ├── scripts/
 │   ├── integration_test.py            # quick end-to-end check of all workshops
-│   └── pack_report.py                 # bundles a report + its figures into an Overleaf zip
+│   ├── pack_report.py                 # bundles a report + its figures into an Overleaf zip
+│   └── pack_final.py                  # bundles the five final-project documents for Overleaf
 ├── requirements.txt
 └── README.md
 ```
@@ -754,7 +781,143 @@ INVIMA, privacy, monitoring) in the final report. Source: `runs/workshop6/medica
 
 ---
 
-## 11. Reproducibility
+## 11. Final Project — Multi-Agent Game Playing (Team 5)
+
+Team 5's final project (`FinalProject.pdf`, `teams_distribution.pdf`): *"RL agents trained with self-play, W2 networks
+for state evaluation, W4 autoencoders for state representation, W5 GANs for adversarial agents, W1 rule-based
+heuristics (minimax, greedy) as baselines, emergent strategies, W6 medical team coordination / treatment
+decision-making under uncertainty"*.
+
+### The game: Push-and-Balance
+
+The cart-pole becomes a **three-role stochastic game** (physics derived with Lagrange, identical to W3 when nobody
+pushes or assists):
+
+| Role | Side | Acts | Observation | Network (PPO actor-critic) |
+|---|---|---|---|---|
+| **Balancer** | team *care* | cart force ±10 N every 20 ms | last reading (4) | W3 Q-network architecture read as logits Q/T |
+| **Guardian** | team *care* | assist torque on/off every 20 ms (cost 0.3/step) | W2 LSTM hidden state + risk, W4 β-VAE latent, flag (68) | MLP 128-128 |
+| **Pusher** | adversary | wait 0.1 s, or one of 8 **GAN push shapes** × 2 directions (0.64 s, 0.8 N peak), 6 per episode | reading, budget, time, assist flag, W2 risk, W4 latent (10) | MLP 128-128, semi-Markov options |
+
+Payoffs: the team gets +1 per step alive − 0.3 per assisted step; the pusher gets −1 per step alive (constant-sum in
+survival), plus W3's potential-based shaping with opposite signs.
+
+**Self-play.** Generation 0 = the W3 DQN team, a heuristic team (PD + extrapolated-COM rule) and the W1-style pushers
+(random, greedy, minimax). Each generation: the pusher trains against the team pool, then balancer + guardian train
+together against the pusher pool (50 % newest snapshot, 50 % uniform over the older ones). 6 generations × 2 phases ×
+200k steps, 32 parallel games, ≈10 min per run on a CPU.
+
+**Rehab session (W6 domain).** The same roles are an **exoskeleton controller** (from the W6 DQN-5), a **safety
+monitor** (from the game guardian, reading the W6 LSTM) and a **therapist** (from the game pusher, new 33-action head:
+shape × direction × intensity) on the W6 virtual patients; *clinical* mode = the therapist is rewarded for near-falls
+(margin of stability < 0.3) and penalised for falls; *stress* mode = zero-sum.
+
+### Files required by the brief
+
+| Brief | This repository |
+|---|---|
+| `src/agents/` | `src/agents/ppo.py` (PPO + SMDP-GAE), `roles.py` (observations, networks, snapshots), `heuristics.py` (W1-style agents), `dqn.py` (pilot) |
+| `src/environment/` | `physics.py`, `perception.py` (W1/W2/W4), `codebook.py` (W5/W6 GAN vocabulary), `push_balance.py` (game), `rollout.py` (runner), `rehab_session.py` (W6 domain) |
+| `src/train.py` | self-play training (`--variant`, `--seed`); `src/train_rehab.py` for the rehab session |
+| `src/evaluate.py` | cross-play + Nash / exploitability, baselines, ablations, scalability, robustness, exploiters, generalisation, strategy traces, rehab evaluation (`--part`) |
+| Seeds and hyperparameters | `runs/final/<variant>_s<seed>/config.json`; Table II of the System Design document |
+| Training logs and visualisations | `runs/final/<run>/train_episodes.csv`, `runs/final/logs/*.log`, `runs/final/results/`, `runs/final/figures/` |
+| Checkpoints | `checkpoints/final/<variant>_s<seed>/gen<k>_{balancer,guardian,pusher}.pt`, `checkpoints/final/rehab/` |
+| 1. System Design Document (5–10 pages) | `reports/final_project/group5_system_design.pdf` |
+| 2. Experimental Results and Analysis (10–15 pages) | `reports/final_project/group5_experimental_results.pdf` |
+| 3. Multi-Agent Analysis Report (8–10 pages) | `reports/final_project/group5_multiagent_analysis.pdf` |
+| 4. Domain Integration and Validation (5–8 pages) | `reports/final_project/group5_domain_integration.pdf` |
+| 5. Final Report (combined PDF) | `reports/final_project/group5_final_project.pdf` |
+| Tag | `v1.0-final` |
+
+### Run the full pipeline
+
+```bash
+# 1. Self-play training (≈10 min per run on a 2-core CPU)
+python src/train.py --variant main --seed 42          # also --seed 7 and --seed 99
+python src/train.py --variant nogan --seed 42         # ablations: nogan noperc linear noselfplay noguardian w3init
+python src/train.py --variant pushers2 --seed 42      # scalability: pushers2 pushers3 (seeds 42 and 7)
+# 2. Rehab session on the W6 virtual patients (needs main_s42)
+python src/train_rehab.py --mode clinical --seed 42   # also --mode clinical --seed 7, --mode stress --seed 42
+# 3. Evaluation (held-out game seeds 9000+, 100 W6 test patients) -> runs/final/results/
+python src/evaluate.py --part all                     # or --part crossplay | baselines | ablations | scalability |
+                                                      #    robustness | exploiters | generalize | strategy | rehab
+# 4. Figures, tables and the numbers quoted in the reports -> runs/final/figures/, runs/final/generated/
+python src/evaluation/make_report_final.py
+# 5. Test and Overleaf bundle
+python scripts/integration_test.py --w 7
+python scripts/pack_final.py                          # dist/group5_final_project_overleaf.zip
+```
+
+Google Colab: open `notebooks/final_project_colab.ipynb` and run all cells (checkpoints and results are in the
+repository; the `RETRAIN_*` flags re-run the slow steps).
+
+### Main results of the final project (held-out game seeds; learned agents: 3 training seeds)
+
+| Team | vs Random | vs Greedy | vs Minimax | vs learned pushers | Assist |
+|---|---|---|---|---|---|
+| PD, never assist | 24.5 % | 6.2 % | 12.2 % | 100.0 % | 0.0 % |
+| PD + XcoM rule | 76.8 % | 70.9 % | 100.0 % | 100.0 % | 12.8 % |
+| Minimax + XcoM rule | 68.6 % | 100.0 % | 100.0 % | 100.0 % | 2.5 % |
+| learned balancer + never | 59.1 % | 100.0 % | 76.2 % | 100.0 % | 0.0 % |
+| learned balancer + always | 8.7 % | 14.2 % | 28.1 % | 22.7 % | 100.0 % |
+| learned team | 0.7 % | 2.8 % | 0.0 % | 30.7 % | 12.9 % |
+
+*Fall rate (lower is better for the team).*
+
+- **Arms race**: a team survives 80.5 % of the games against pushers of its own or older generations and 49.8 % against newer ones.
+- **Nash equilibria** of the empirical meta-games (survival): value 50.9 / 94.0 / 81.6 % (seeds 42 / 7 / 99); rule-based agents get 0.0 % of the equilibrium weight.
+- **Emergent strategies**: pusher *barrage* (68.6 % of launches in the first 2 s, median gap 0.64 s), specialisation on two GAN shapes (80.3 %), guardian assist peaking 0.22 s after a push (learned XcoM-like rule), balancer that depends on its guardian (83.8 % falls without it vs 8.5 %).
+
+| Variant | Team falls vs rule-based pushers | Team falls vs main pushers | Pusher: falls caused on main teams |
+|---|---|---|---|
+| Full system | 1.2 % | 30.7 % | 30.7 % |
+| No GAN (pulses) | 0.7 % | 43.4 % | 100.0 % |
+| No W2/W4 perception | 0.3 % | 9.1 % | 38.5 % |
+| Linear policies (no DL) | 0.7 % | 47.9 % | 12.7 % |
+| No self-play (gen-0 opponents) | 7.3 % | 93.5 % | 24.4 % |
+| No guardian (2 agents) | 2.4 % | 91.5 % | 67.7 % |
+| Balancer from W3 DQN | 3.1 % | 24.3 % | 50.3 % |
+
+**Rehab session, 100 held-out W6 test patients × 4 trials (protocol therapist unless stated)**
+
+| Care team | Therapist | Falls / trial | Near-fall time (s) | Assist share | Ankle torque (N m) |
+|---|---|---|---|---|---|
+| No assist | Protocol | 18.0 % | 0.25 | 0.0 % | 0.0 |
+| No assist | learned clinical s42 | 73.8 % | 1.12 | 0.0 % | 0.0 |
+| No assist | learned clinical s7 | 74.2 % | 1.05 | 0.0 % | 0.0 |
+| No assist | learned stress s42 | 33.0 % | 0.47 | 0.0 % | 0.0 |
+| W6 PD always | Protocol | 0.0 % | 0.07 | 90.0 % | 3.4 |
+| W6 PD always | learned clinical s42 | 2.0 % | 1.00 | 88.7 % | 8.1 |
+| W6 PD always | learned clinical s7 | 2.2 % | 1.05 | 88.6 % | 8.3 |
+| W6 PD always | learned stress s42 | 0.8 % | 0.18 | 89.6 % | 4.9 |
+| W6 DQN-5 | Protocol | 3.2 % | 0.27 | 0.0 % | 25.6 |
+| W6 DQN-5 | learned clinical s42 | 25.5 % | 1.00 | 0.0 % | 23.4 |
+| W6 DQN-5 | learned clinical s7 | 26.8 % | 0.97 | 0.0 % | 23.0 |
+| W6 DQN-5 | learned stress s42 | 8.0 % | 0.39 | 0.0 % | 25.7 |
+| W6 risk-gated | Protocol | 1.8 % | 0.12 | 19.9 % | 1.3 |
+| W6 risk-gated | learned clinical s42 | 9.5 % | 1.18 | 26.2 % | 5.3 |
+| W6 risk-gated | learned clinical s7 | 11.0 % | 1.15 | 26.3 % | 5.2 |
+| W6 risk-gated | learned stress s42 | 4.5 % | 0.25 | 17.9 % | 2.0 |
+| learned clinical s42 | Protocol | 1.2 % | 0.08 | 0.1 % | 1.0 |
+| learned clinical s42 | learned clinical s42 | 6.2 % | 1.26 | 1.0 % | 4.0 |
+| learned clinical s42 | learned clinical s7 | 7.5 % | 1.19 | 0.9 % | 3.9 |
+| learned clinical s42 | learned stress s42 | 2.0 % | 0.23 | 0.3 % | 1.8 |
+| learned clinical s7 | Protocol | 1.2 % | 0.08 | 0.2 % | 2.8 |
+| learned clinical s7 | learned clinical s42 | 4.0 % | 1.09 | 0.8 % | 5.7 |
+| learned clinical s7 | learned clinical s7 | 4.5 % | 1.08 | 0.8 % | 5.7 |
+| learned clinical s7 | learned stress s42 | 1.5 % | 0.20 | 0.3 % | 3.9 |
+| learned stress s42 | Protocol | 1.2 % | 0.14 | 1.5 % | 3.7 |
+| learned stress s42 | learned clinical s42 | 12.5 % | 1.34 | 3.7 % | 5.9 |
+| learned stress s42 | learned clinical s7 | 13.5 % | 1.29 | 3.6 % | 5.8 |
+| learned stress s42 | learned stress s42 | 3.0 % | 0.35 | 2.0 % | 4.5 |
+
+All numbers come from `runs/final/results/` and are regenerated by `src/evaluation/make_report_final.py` (see the five
+reports in `reports/final_project/` for the analysis, the figures and the confidence intervals).
+
+---
+
+## 12. Reproducibility
 
 All experiments are reproducible through:
 
@@ -845,21 +1008,39 @@ Cohort seeds 1000 / 2000 / 3000 (train / val / test), training seeds 42, 7, 99 f
 the ablations); test trials use fixed seeds (common random numbers: every controller faces identical
 perturbations); every threshold and model selection on the validation cohort; bootstrap seed 0.
 
+### Reproduce the final project
+
+```bash
+python src/train.py --variant main --seed 42             # 6 generations, 2.4M steps (~10-17 min on 2 CPU cores)
+python src/train_rehab.py --mode clinical --seed 42      # rehab session (needs main_s42)
+python src/evaluate.py --part all                        # cross-play, game theory, baselines, ablations, ... rehab
+python src/evaluation/make_report_final.py               # figures, tables and every number of the reports
+# compare: runs/final/results/*.csv|json, runs/final/generated/macros.tex
+```
+
+Training seeds 42, 7, 99 (main system) and 42, 7 (ablations, scalability, clinical rehab); stress rehab seed 42.
+Evaluation game seeds 9000+ (never used in training), 48 games per pairing, learned agents sample from their
+policies with a reseeded RNG per pairing (common random numbers); rehab evaluation on the 100 W6 test patients with
+session seed 9100. Set `OMP_NUM_THREADS=1` when several runs share the CPU (scikit-learn's k-means otherwise
+spins for minutes when the cores are busy).
+
 ### Integration test
 
 ```bash
-python scripts/integration_test.py         # all workshops (~3 min on CPU)
+python scripts/integration_test.py         # all workshops + final project (~4 min on CPU)
 python scripts/integration_test.py --w 3   # one workshop
+python scripts/integration_test.py --w 7   # final project only
 ```
 
 Checks that every import resolves, that the stored checkpoints and result files are complete, and
 runs each pipeline at minimal scale (W1 baselines, W2 checkpoint, W3 agent + W1/W2 policies, W4 models,
 W5 clean play + attacker in closed loop + residual detector, W6 virtual patients + preprocessing + transferred checkpoints + clinical
-metrics + integrated gradients + controllers).
+metrics + integrated gradients + controllers; final project: physics parity with W3, online W1 features, game rules,
+PPO learners, game-theory solver, saved snapshots and results, rehab session).
 
 ---
 
-## 12. Notes
+## 13. Notes
 
 - Training is CPU-based. Approximate times: W1 baselines ~30 s; W2 LSTM ~3 min (40 epochs); W3 full sweep ~20–40 min; W4 full sweep ~10 min; W5 GANs ~1 h + evaluation ~15 min + augmentation ~45 min + robust DQN ~20 min; W6 full pipeline ~2.5 h on a 2-core CPU (evaluation alone ~10 min).
 - Accuracy is not a decision metric for W1/W2: a constant "safe" predictor already reaches 94.5 %. Use Recall and PR-AUC.

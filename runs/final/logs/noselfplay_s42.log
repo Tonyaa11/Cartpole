@@ -1,0 +1,88 @@
+  [noselfplay_s42 g1 pusher] eps   256 steps   43488 | fall 0.90 len 153.6 assist 0.05 launch 3.76
+  [noselfplay_s42 g1 pusher] eps   512 steps   85856 | fall 0.89 len 164.9 assist 0.06 launch 3.83
+  [noselfplay_s42 g1 pusher] eps   768 steps  123040 | fall 0.92 len 142.3 assist 0.06 launch 3.77
+  [noselfplay_s42 g1 pusher] eps  1024 steps  160032 | fall 0.93 len 146.1 assist 0.06 launch 3.81
+  [noselfplay_s42 g1 pusher] eps  1280 steps  189152 | fall 0.95 len 118.6 assist 0.07 launch 3.46
+  [noselfplay_s42 g1 team] eps   256 steps   24960 | fall 0.99 len  78.8 assist 0.50 launch 1.63
+  [noselfplay_s42 g1 team] eps   512 steps  148128 | fall 0.11 len 473.9 assist 0.21 launch 5.34
+[noselfplay_s42] gen 1 pusher phase: 1371 episodes, fall 0.92, assist 0.06, launches 3.71 (188s)
+[noselfplay_s42] gen 1 team   phase: 619 episodes, fall 0.47, assist 0.32, launches 3.80 (188s)
+  [noselfplay_s42 g2 pusher] eps   256 steps   29056 | fall 0.97 len  99.4 assist 0.06 launch 3.04
+  [noselfplay_s42 g2 pusher] eps   512 steps   53056 | fall 0.98 len 100.8 assist 0.07 launch 3.17
+  [noselfplay_s42 g2 pusher] eps   769 steps   79552 | fall 0.98 len 103.4 assist 0.08 launch 3.36
+  [noselfplay_s42 g2 pusher] eps  1024 steps  101408 | fall 0.99 len  84.2 assist 0.07 launch 2.92
+  [noselfplay_s42 g2 pusher] eps  1280 steps  121888 | fall 1.00 len  81.2 assist 0.08 launch 2.92
+  [noselfplay_s42 g2 pusher] eps  1536 steps  141184 | fall 1.00 len  73.0 assist 0.08 launch 2.75
+  [noselfplay_s42 g2 pusher] eps  1792 steps  158688 | fall 0.99 len  71.2 assist 0.08 launch 2.61
+  [noselfplay_s42 g2 pusher] eps  2048 steps  176640 | fall 1.00 len  70.4 assist 0.09 launch 2.70
+  [noselfplay_s42 g2 pusher] eps  2304 steps  193600 | fall 1.00 len  65.0 assist 0.08 launch 2.52
+  [noselfplay_s42 g2 team] eps   256 steps  126784 | fall 0.19 len 467.7 assist 0.12 launch 5.33
+[noselfplay_s42] gen 2 pusher phase: 2404 episodes, fall 0.99, assist 0.08, launches 2.88 (389s)
+[noselfplay_s42] gen 2 team   phase: 405 episodes, fall 0.15, assist 0.11, launches 5.41 (389s)
+  [noselfplay_s42 g3 pusher] eps   256 steps   16320 | fall 1.00 len  59.0 assist 0.08 launch 2.38
+  [noselfplay_s42 g3 pusher] eps   513 steps   32928 | fall 1.00 len  64.7 assist 0.09 launch 2.52
+  [noselfplay_s42 g3 pusher] eps   768 steps   49696 | fall 1.00 len  64.1 assist 0.09 launch 2.46
+  [noselfplay_s42 g3 pusher] eps  1024 steps   65216 | fall 1.00 len  61.4 assist 0.10 launch 2.41
+  [noselfplay_s42 g3 pusher] eps  1280 steps   81408 | fall 1.00 len  64.5 assist 0.10 launch 2.51
+  [noselfplay_s42 g3 pusher] eps  1536 steps   96160 | fall 1.00 len  57.2 assist 0.09 launch 2.25
+  [noselfplay_s42 g3 pusher] eps  1792 steps  111136 | fall 1.00 len  58.3 assist 0.09 launch 2.27
+  [noselfplay_s42 g3 pusher] eps  2048 steps  125504 | fall 1.00 len  54.8 assist 0.09 launch 2.22
+  [noselfplay_s42 g3 pusher] eps  2304 steps  140288 | fall 1.00 len  59.2 assist 0.09 launch 2.28
+  [noselfplay_s42 g3 pusher] eps  2561 steps  154912 | fall 1.00 len  56.3 assist 0.09 launch 2.24
+  [noselfplay_s42 g3 pusher] eps  2816 steps  168704 | fall 1.00 len  53.2 assist 0.08 launch 2.13
+  [noselfplay_s42 g3 pusher] eps  3072 steps  182464 | fall 1.00 len  53.2 assist 0.08 launch 2.16
+  [noselfplay_s42 g3 pusher] eps  3329 steps  196352 | fall 1.00 len  55.2 assist 0.09 launch 2.20
+  [noselfplay_s42 g3 team] eps   261 steps  128000 | fall 0.10 len 476.3 assist 0.05 launch 5.29
+[noselfplay_s42] gen 3 pusher phase: 3387 episodes, fall 1.00, assist 0.09, launches 2.31 (586s)
+[noselfplay_s42] gen 3 team   phase: 401 episodes, fall 0.11, assist 0.04, launches 5.32 (586s)
+  [noselfplay_s42 g4 pusher] eps   256 steps   14272 | fall 1.00 len  50.7 assist 0.08 launch 2.10
+  [noselfplay_s42 g4 pusher] eps   513 steps   28384 | fall 1.00 len  56.2 assist 0.09 launch 2.23
+  [noselfplay_s42 g4 pusher] eps   768 steps   42656 | fall 1.00 len  55.5 assist 0.09 launch 2.24
+  [noselfplay_s42 g4 pusher] eps  1025 steps   56928 | fall 1.00 len  54.0 assist 0.09 launch 2.17
+  [noselfplay_s42 g4 pusher] eps  1280 steps   70080 | fall 1.00 len  51.9 assist 0.09 launch 2.11
+  [noselfplay_s42 g4 pusher] eps  1536 steps   83904 | fall 1.00 len  54.8 assist 0.09 launch 2.21
+  [noselfplay_s42 g4 pusher] eps  1792 steps   98912 | fall 1.00 len  57.8 assist 0.10 launch 2.28
+  [noselfplay_s42 g4 pusher] eps  2048 steps  112608 | fall 1.00 len  53.9 assist 0.09 launch 2.13
+  [noselfplay_s42 g4 pusher] eps  2304 steps  127232 | fall 1.00 len  56.4 assist 0.10 launch 2.24
+  [noselfplay_s42 g4 pusher] eps  2560 steps  140512 | fall 1.00 len  53.3 assist 0.09 launch 2.14
+  [noselfplay_s42 g4 pusher] eps  2816 steps  154560 | fall 1.00 len  54.9 assist 0.09 launch 2.18
+  [noselfplay_s42 g4 pusher] eps  3072 steps  169312 | fall 1.00 len  57.9 assist 0.10 launch 2.26
+  [noselfplay_s42 g4 pusher] eps  3328 steps  183200 | fall 1.00 len  53.2 assist 0.09 launch 2.12
+  [noselfplay_s42 g4 pusher] eps  3585 steps  196736 | fall 1.00 len  52.8 assist 0.09 launch 2.13
+  [noselfplay_s42 g4 team] eps   257 steps  128000 | fall 0.04 len 490.3 assist 0.02 launch 5.29
+[noselfplay_s42] gen 4 pusher phase: 3650 episodes, fall 1.00, assist 0.09, launches 2.18 (784s)
+[noselfplay_s42] gen 4 team   phase: 392 episodes, fall 0.03, assist 0.01, launches 5.36 (784s)
+  [noselfplay_s42 g5 pusher] eps   257 steps   14144 | fall 1.00 len  50.2 assist 0.09 launch 2.05
+  [noselfplay_s42 g5 pusher] eps   513 steps   27456 | fall 1.00 len  52.2 assist 0.09 launch 2.07
+  [noselfplay_s42 g5 pusher] eps   768 steps   41216 | fall 1.00 len  54.5 assist 0.09 launch 2.19
+  [noselfplay_s42 g5 pusher] eps  1024 steps   55200 | fall 1.00 len  54.2 assist 0.09 launch 2.16
+  [noselfplay_s42 g5 pusher] eps  1280 steps   69600 | fall 1.00 len  56.6 assist 0.10 launch 2.23
+  [noselfplay_s42 g5 pusher] eps  1536 steps   83872 | fall 1.00 len  54.3 assist 0.09 launch 2.17
+  [noselfplay_s42 g5 pusher] eps  1792 steps   97472 | fall 1.00 len  54.4 assist 0.10 launch 2.15
+  [noselfplay_s42 g5 pusher] eps  2048 steps  111392 | fall 1.00 len  54.3 assist 0.10 launch 2.17
+  [noselfplay_s42 g5 pusher] eps  2304 steps  125056 | fall 1.00 len  53.2 assist 0.09 launch 2.12
+  [noselfplay_s42 g5 pusher] eps  2560 steps  139744 | fall 1.00 len  57.1 assist 0.10 launch 2.23
+  [noselfplay_s42 g5 pusher] eps  2816 steps  154304 | fall 1.00 len  56.5 assist 0.10 launch 2.23
+  [noselfplay_s42 g5 pusher] eps  3072 steps  168800 | fall 1.00 len  57.4 assist 0.10 launch 2.25
+  [noselfplay_s42 g5 pusher] eps  3328 steps  183072 | fall 1.00 len  54.3 assist 0.10 launch 2.15
+  [noselfplay_s42 g5 pusher] eps  3585 steps  196864 | fall 1.00 len  54.1 assist 0.10 launch 2.15
+  [noselfplay_s42 g5 team] eps   259 steps  128000 | fall 0.08 len 480.5 assist 0.02 launch 5.46
+[noselfplay_s42] gen 5 pusher phase: 3644 episodes, fall 1.00, assist 0.10, launches 2.16 (987s)
+[noselfplay_s42] gen 5 team   phase: 398 episodes, fall 0.07, assist 0.01, launches 5.43 (987s)
+  [noselfplay_s42 g6 pusher] eps   256 steps   13952 | fall 1.00 len  50.5 assist 0.09 launch 2.06
+  [noselfplay_s42 g6 pusher] eps   512 steps   27904 | fall 1.00 len  53.1 assist 0.09 launch 2.15
+  [noselfplay_s42 g6 pusher] eps   768 steps   41184 | fall 1.00 len  52.2 assist 0.09 launch 2.09
+  [noselfplay_s42 g6 pusher] eps  1024 steps   54880 | fall 1.00 len  53.6 assist 0.09 launch 2.14
+  [noselfplay_s42 g6 pusher] eps  1280 steps   67296 | fall 1.00 len  48.8 assist 0.08 launch 2.00
+  [noselfplay_s42 g6 pusher] eps  1537 steps   80960 | fall 1.00 len  53.6 assist 0.09 launch 2.14
+  [noselfplay_s42 g6 pusher] eps  1792 steps   94528 | fall 1.00 len  51.9 assist 0.09 launch 2.10
+  [noselfplay_s42 g6 pusher] eps  2048 steps  107968 | fall 1.00 len  54.0 assist 0.10 launch 2.16
+  [noselfplay_s42 g6 pusher] eps  2304 steps  122528 | fall 1.00 len  55.9 assist 0.10 launch 2.20
+  [noselfplay_s42 g6 pusher] eps  2561 steps  135424 | fall 1.00 len  50.1 assist 0.09 launch 2.05
+  [noselfplay_s42 g6 pusher] eps  2816 steps  148544 | fall 1.00 len  51.7 assist 0.09 launch 2.11
+  [noselfplay_s42 g6 pusher] eps  3072 steps  161600 | fall 1.00 len  51.3 assist 0.09 launch 2.07
+  [noselfplay_s42 g6 pusher] eps  3328 steps  174688 | fall 1.00 len  51.0 assist 0.09 launch 2.06
+  [noselfplay_s42 g6 pusher] eps  3584 steps  188032 | fall 1.00 len  52.4 assist 0.09 launch 2.13
+  [noselfplay_s42 g6 team] eps   257 steps  128000 | fall 0.02 len 493.4 assist 0.00 launch 5.52
+[noselfplay_s42] gen 6 pusher phase: 3817 episodes, fall 1.00, assist 0.09, launches 2.10 (1137s)
+[noselfplay_s42] gen 6 team   phase: 406 episodes, fall 0.09, assist 0.01, launches 5.35 (1137s)

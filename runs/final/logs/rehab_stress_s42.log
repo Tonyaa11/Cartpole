@@ -1,0 +1,6 @@
+[rehab stress_s42] gen 1 therapist: falls 0.000 challenge 0.11s pert 5.00 |tau| 4.4 assist 0.90 (548s)
+[rehab stress_s42] gen 1 team     : falls 0.031 challenge 0.20s pert 4.71 |tau| 10.2 assist 0.12 (548s)
+[rehab stress_s42] gen 2 therapist: falls 0.008 challenge 0.13s pert 4.99 |tau| 3.0 assist 0.41 (1095s)
+[rehab stress_s42] gen 2 team     : falls 0.039 challenge 0.18s pert 4.67 |tau| 2.1 assist 0.01 (1095s)
+[rehab stress_s42] gen 3 therapist: falls 0.011 challenge 0.17s pert 4.98 |tau| 2.8 assist 0.29 (1647s)
+[rehab stress_s42] gen 3 team     : falls 0.092 challenge 0.30s pert 4.58 |tau| 4.5 assist 0.01 (1647s)

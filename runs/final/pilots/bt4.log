@@ -1,0 +1,4 @@
+  pk0.8 lr0.0003 preTrue p0.06 eps   200 steps   29184 | fall 1.00 len 132.7 assist 0.00 launch 1.21
+  pk0.8 lr0.0003 preTrue p0.06 eps   400 steps   49248 | fall 1.00 len 105.3 assist 0.00 launch 1.04
+  pk0.8 lr0.0003 preTrue p0.06 eps   600 steps   65696 | fall 1.00 len  83.2 assist 0.00 launch 0.88
+  pk0.8 lr0.0003 preTrue p0.06 eps   801 steps   87904 | fall 1.00 len  99.6 assist 0.00 launch 1.12

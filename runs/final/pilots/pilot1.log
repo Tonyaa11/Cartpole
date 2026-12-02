@@ -1,0 +1,28 @@
+  [main_s1 g1 pusher] eps   256 steps   26368 | fall 0.97 len  87.4 assist 0.06 launch 2.89
+  [main_s1 g1 pusher] eps   512 steps   82656 | fall 0.86 len 215.7 assist 0.04 launch 3.76
+  [main_s1 g1 pusher] eps   768 steps  136896 | fall 0.77 len 205.3 assist 0.02 launch 2.58
+  [main_s1 g1 team] eps   256 steps   22944 | fall 1.00 len  81.7 assist 0.19 launch 2.02
+  [main_s1 g1 team] eps   512 steps   46912 | fall 1.00 len  95.6 assist 0.10 launch 2.25
+  [main_s1 g1 team] eps   768 steps   70592 | fall 1.00 len  92.5 assist 0.08 launch 2.12
+  [main_s1 g1 team] eps  1024 steps   94720 | fall 1.00 len  94.5 assist 0.05 launch 2.27
+  [main_s1 g1 team] eps  1280 steps  117440 | fall 1.00 len  86.9 assist 0.03 launch 2.04
+  [main_s1 g1 team] eps  1536 steps  143264 | fall 1.00 len  98.9 assist 0.03 launch 2.20
+[main_s1] gen 1 pusher phase: 829 episodes, fall 0.85, assist 0.04, launches 3.02 (112s)
+[main_s1] gen 1 team   phase: 1593 episodes, fall 1.00, assist 0.08, launches 2.15 (112s)
+  [main_s1 g2 pusher] eps   256 steps   39744 | fall 0.96 len 140.9 assist 0.03 launch 3.00
+  [main_s1 g2 pusher] eps   512 steps   80352 | fall 0.96 len 152.6 assist 0.02 launch 3.03
+  [main_s1 g2 pusher] eps   769 steps  120640 | fall 0.92 len 164.3 assist 0.03 launch 2.87
+  [main_s1 g2 team] eps   256 steps   41120 | fall 0.99 len 146.2 assist 0.08 launch 3.13
+  [main_s1 g2 team] eps   512 steps   81824 | fall 0.99 len 159.1 assist 0.05 launch 3.33
+  [main_s1 g2 team] eps   768 steps  126048 | fall 0.98 len 174.8 assist 0.03 launch 3.74
+[main_s1] gen 2 pusher phase: 981 episodes, fall 0.95, assist 0.03, launches 2.93 (225s)
+[main_s1] gen 2 team   phase: 904 episodes, fall 0.99, assist 0.04, launches 3.46 (225s)
+  [main_s1 g3 pusher] eps   257 steps   43872 | fall 0.97 len 160.8 assist 0.02 launch 3.89
+  [main_s1 g3 pusher] eps   512 steps   80256 | fall 0.98 len 142.7 assist 0.02 launch 3.53
+  [main_s1 g3 pusher] eps   768 steps  112320 | fall 1.00 len 124.4 assist 0.03 launch 3.48
+  [main_s1 g3 pusher] eps  1024 steps  141152 | fall 1.00 len 117.2 assist 0.03 launch 3.79
+  [main_s1 g3 team] eps   256 steps   45568 | fall 0.99 len 166.8 assist 0.07 launch 3.94
+  [main_s1 g3 team] eps   512 steps   90400 | fall 0.98 len 173.6 assist 0.05 launch 3.54
+  [main_s1 g3 team] eps   768 steps  146720 | fall 0.97 len 210.3 assist 0.02 launch 3.86
+[main_s1] gen 3 pusher phase: 1106 episodes, fall 0.99, assist 0.02, launches 3.68 (351s)
+[main_s1] gen 3 team   phase: 785 episodes, fall 0.98, assist 0.04, launches 3.78 (351s)

@@ -1,0 +1,53 @@
+  [noguardian_s7 g1 pusher] eps   256 steps   63072 | fall 0.65 len 219.7 assist 0.00 launch 3.77
+  [noguardian_s7 g1 pusher] eps   512 steps  127008 | fall 0.60 len 254.2 assist 0.00 launch 4.08
+  [noguardian_s7 g1 pusher] eps   768 steps  184384 | fall 0.66 len 230.5 assist 0.00 launch 4.00
+  [noguardian_s7 g1 team] eps   258 steps    3264 | fall 1.00 len  11.8 assist 0.00 launch 0.85
+  [noguardian_s7 g1 team] eps   514 steps    6304 | fall 1.00 len  12.1 assist 0.00 launch 0.84
+  [noguardian_s7 g1 team] eps   770 steps    9984 | fall 1.00 len  14.0 assist 0.00 launch 0.88
+  [noguardian_s7 g1 team] eps  1024 steps   14336 | fall 1.00 len  16.4 assist 0.00 launch 0.88
+  [noguardian_s7 g1 team] eps  1283 steps   19904 | fall 1.00 len  22.0 assist 0.00 launch 0.96
+  [noguardian_s7 g1 team] eps  1536 steps   31296 | fall 1.00 len  38.1 assist 0.00 launch 1.31
+  [noguardian_s7 g1 team] eps  1792 steps   90400 | fall 0.86 len 219.7 assist 0.00 launch 3.80
+  [noguardian_s7 g1 team] eps  2048 steps  194624 | fall 0.35 len 400.9 assist 0.00 launch 5.43
+[noguardian_s7] gen 1 pusher phase: 828 episodes, fall 0.64, assist 0.00, launches 3.98 (63s)
+[noguardian_s7] gen 1 team   phase: 2056 episodes, fall 0.90, assist 0.00, launches 1.88 (63s)
+  [noguardian_s7 g2 pusher] eps   256 steps   84992 | fall 0.50 len 305.4 assist 0.00 launch 4.88
+  [noguardian_s7 g2 pusher] eps   512 steps  157184 | fall 0.55 len 284.2 assist 0.00 launch 4.73
+  [noguardian_s7 g2 team] eps   256 steps  109120 | fall 0.32 len 394.9 assist 0.00 launch 5.52
+[noguardian_s7] gen 2 pusher phase: 675 episodes, fall 0.55, assist 0.00, launches 4.75 (133s)
+[noguardian_s7] gen 2 team   phase: 483 episodes, fall 0.31, assist 0.00, launches 5.53 (133s)
+  [noguardian_s7 g3 pusher] eps   256 steps   72480 | fall 0.62 len 259.7 assist 0.00 launch 4.66
+  [noguardian_s7 g3 pusher] eps   512 steps  132960 | fall 0.68 len 241.0 assist 0.00 launch 4.65
+  [noguardian_s7 g3 pusher] eps   768 steps  186144 | fall 0.80 len 199.4 assist 0.00 launch 4.62
+  [noguardian_s7 g3 team] eps   256 steps   92672 | fall 0.48 len 332.7 assist 0.00 launch 5.34
+  [noguardian_s7 g3 team] eps   512 steps  180832 | fall 0.45 len 345.9 assist 0.00 launch 5.48
+[noguardian_s7] gen 3 pusher phase: 832 episodes, fall 0.70, assist 0.00, launches 4.65 (205s)
+[noguardian_s7] gen 3 team   phase: 570 episodes, fall 0.47, assist 0.00, launches 5.41 (205s)
+  [noguardian_s7 g4 pusher] eps   256 steps   55200 | fall 0.82 len 198.2 assist 0.00 launch 4.75
+  [noguardian_s7 g4 pusher] eps   512 steps  102944 | fall 0.86 len 186.6 assist 0.00 launch 4.79
+  [noguardian_s7 g4 pusher] eps   768 steps  141952 | fall 0.92 len 156.9 assist 0.00 launch 4.50
+  [noguardian_s7 g4 pusher] eps  1024 steps  178496 | fall 0.96 len 142.3 assist 0.00 launch 4.47
+  [noguardian_s7 g4 team] eps   256 steps   79072 | fall 0.63 len 282.3 assist 0.00 launch 5.26
+  [noguardian_s7 g4 team] eps   512 steps  173152 | fall 0.39 len 362.9 assist 0.00 launch 5.57
+[noguardian_s7] gen 4 pusher phase: 1196 episodes, fall 0.90, assist 0.00, launches 4.57 (272s)
+[noguardian_s7] gen 4 team   phase: 587 episodes, fall 0.50, assist 0.00, launches 5.43 (272s)
+  [noguardian_s7 g5 pusher] eps   256 steps   57920 | fall 0.77 len 206.6 assist 0.00 launch 4.66
+  [noguardian_s7 g5 pusher] eps   512 steps  106272 | fall 0.80 len 196.2 assist 0.00 launch 4.57
+  [noguardian_s7 g5 pusher] eps   769 steps  148928 | fall 0.88 len 164.1 assist 0.00 launch 4.40
+  [noguardian_s7 g5 pusher] eps  1024 steps  185888 | fall 0.90 len 148.7 assist 0.00 launch 4.15
+  [noguardian_s7 g5 team] eps   256 steps   71232 | fall 0.66 len 252.1 assist 0.00 launch 4.74
+  [noguardian_s7 g5 team] eps   512 steps  138688 | fall 0.62 len 269.3 assist 0.00 launch 4.94
+[noguardian_s7] gen 5 pusher phase: 1133 episodes, fall 0.85, assist 0.00, launches 4.41 (338s)
+[noguardian_s7] gen 5 team   phase: 740 episodes, fall 0.64, assist 0.00, launches 4.87 (338s)
+  [noguardian_s7 g6 pusher] eps   256 steps   31008 | fall 1.00 len 113.2 assist 0.00 launch 4.01
+  [noguardian_s7 g6 pusher] eps   512 steps   58848 | fall 0.99 len 107.7 assist 0.00 launch 3.84
+  [noguardian_s7 g6 pusher] eps   769 steps   85216 | fall 1.00 len 104.9 assist 0.00 launch 3.80
+  [noguardian_s7 g6 pusher] eps  1024 steps  112416 | fall 1.00 len 106.7 assist 0.00 launch 3.88
+  [noguardian_s7 g6 pusher] eps  1280 steps  139456 | fall 1.00 len 104.9 assist 0.00 launch 3.77
+  [noguardian_s7 g6 pusher] eps  1536 steps  165824 | fall 1.00 len 103.3 assist 0.00 launch 3.74
+  [noguardian_s7 g6 pusher] eps  1792 steps  191552 | fall 0.99 len 100.7 assist 0.00 launch 3.58
+  [noguardian_s7 g6 team] eps   256 steps   54080 | fall 0.82 len 189.6 assist 0.00 launch 4.56
+  [noguardian_s7 g6 team] eps   512 steps  114624 | fall 0.70 len 236.2 assist 0.00 launch 4.73
+  [noguardian_s7 g6 team] eps   768 steps  170624 | fall 0.75 len 216.4 assist 0.00 launch 4.59
+[noguardian_s7] gen 6 pusher phase: 1875 episodes, fall 1.00, assist 0.00, launches 3.80 (408s)
+[noguardian_s7] gen 6 team   phase: 891 episodes, fall 0.75, assist 0.00, launches 4.64 (408s)

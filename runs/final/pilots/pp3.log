@@ -1,0 +1,4 @@
+  pk0.8 preFalse all eps   200 steps    5376 | fall 1.00 len  23.5 assist 0.00 launch 0.78
+  pk0.8 preFalse all eps   400 steps   19808 | fall 1.00 len  60.9 assist 0.00 launch 1.16
+  pk0.8 preFalse all eps   600 steps   95648 | fall 0.51 len 356.7 assist 0.00 launch 2.83
+  pk0.8 preFalse all eps   800 steps  188960 | fall 0.15 len 466.4 assist 0.00 launch 3.13

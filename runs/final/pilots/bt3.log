@@ -1,0 +1,8 @@
+  pk0.8 lr0.001 preFalse p0.0 eps   200 steps    5056 | fall 1.00 len  22.1 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps   400 steps   11552 | fall 1.00 len  30.8 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps   601 steps   19680 | fall 1.00 len  39.7 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps   800 steps   27136 | fall 1.00 len  39.8 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps  1000 steps   33408 | fall 1.00 len  30.1 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps  1201 steps   42208 | fall 1.00 len  40.8 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps  1400 steps   62208 | fall 1.00 len  99.5 assist 0.00 launch 0.00
+  pk0.8 lr0.001 preFalse p0.0 eps  1600 steps   86848 | fall 1.00 len 119.5 assist 0.00 launch 0.00

@@ -1,0 +1,6 @@
+[rehab clinical_s7] gen 1 therapist: falls 0.002 challenge 0.26s pert 5.00 |tau| 5.1 assist 0.90 (585s)
+[rehab clinical_s7] gen 1 team     : falls 0.103 challenge 0.52s pert 4.30 |tau| 22.9 assist 0.12 (585s)
+[rehab clinical_s7] gen 2 therapist: falls 0.044 challenge 0.46s pert 4.89 |tau| 15.8 assist 0.46 (1197s)
+[rehab clinical_s7] gen 2 team     : falls 0.023 challenge 0.34s pert 4.75 |tau| 19.4 assist 0.02 (1197s)
+[rehab clinical_s7] gen 3 therapist: falls 0.042 challenge 0.75s pert 4.90 |tau| 10.7 assist 0.26 (1727s)
+[rehab clinical_s7] gen 3 team     : falls 0.177 challenge 0.81s pert 4.27 |tau| 8.8 assist 0.02 (1727s)

@@ -1,0 +1,10 @@
+  pk0.8 preTrue all eps   200 steps   18048 | fall 0.99 len  73.5 assist 0.00 launch 1.67
+  pk0.8 preTrue all eps   400 steps   41472 | fall 0.98 len 116.5 assist 0.00 launch 2.06
+  pk0.8 preTrue all eps   601 steps   53664 | fall 0.99 len  72.3 assist 0.00 launch 1.43
+  pk0.8 preTrue all eps   800 steps   64320 | fall 1.00 len  51.4 assist 0.00 launch 1.14
+  pk0.8 preTrue all eps  1001 steps   80192 | fall 1.00 len  75.5 assist 0.00 launch 1.60
+  pk0.8 preTrue all eps  1200 steps   90176 | fall 1.00 len  55.1 assist 0.00 launch 1.15
+  pk0.8 preTrue all eps  1400 steps  112224 | fall 1.00 len 101.1 assist 0.00 launch 1.75
+  pk0.8 preTrue all eps  1600 steps  126496 | fall 1.00 len  77.8 assist 0.00 launch 1.57
+  pk0.8 preTrue all eps  1800 steps  153216 | fall 0.98 len 124.5 assist 0.00 launch 2.20
+  pk0.8 preTrue all eps  2000 steps  214144 | fall 0.82 len 287.9 assist 0.00 launch 3.12

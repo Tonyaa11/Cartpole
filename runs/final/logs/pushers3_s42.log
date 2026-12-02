@@ -1,0 +1,35 @@
+  [pushers3_s42 g1 pusher] eps   256 steps   45952 | fall 0.86 len 154.8 assist 0.06 launch 4.91
+  [pushers3_s42 g1 pusher] eps   513 steps   88032 | fall 0.85 len 163.1 assist 0.07 launch 5.03
+  [pushers3_s42 g1 pusher] eps   768 steps  127360 | fall 0.85 len 156.6 assist 0.07 launch 5.02
+  [pushers3_s42 g1 pusher] eps  1024 steps  167328 | fall 0.84 len 159.6 assist 0.06 launch 4.91
+  [pushers3_s42 g1 team] eps   256 steps    8576 | fall 1.00 len  29.2 assist 0.47 launch 3.32
+  [pushers3_s42 g1 team] eps   512 steps   63520 | fall 0.72 len 184.4 assist 0.37 launch 4.67
+  [pushers3_s42 g1 team] eps   768 steps  170880 | fall 0.17 len 422.9 assist 0.27 launch 5.70
+[pushers3_s42] gen 1 pusher phase: 1240 episodes, fall 0.85, assist 0.07, launches 4.97 (158s)
+[pushers3_s42] gen 1 team   phase: 828 episodes, fall 0.59, assist 0.36, launches 4.66 (158s)
+  [pushers3_s42 g2 pusher] eps   256 steps   81984 | fall 0.50 len 295.3 assist 0.12 launch 5.34
+  [pushers3_s42 g2 pusher] eps   512 steps  164608 | fall 0.45 len 319.0 assist 0.14 launch 5.38
+  [pushers3_s42 g2 team] eps   256 steps  117888 | fall 0.16 len 431.8 assist 0.21 launch 5.79
+[pushers3_s42] gen 2 pusher phase: 630 episodes, fall 0.48, assist 0.13, launches 5.36 (312s)
+[pushers3_s42] gen 2 team   phase: 459 episodes, fall 0.18, assist 0.22, launches 5.73 (312s)
+  [pushers3_s42 g3 pusher] eps   256 steps   84608 | fall 0.45 len 306.8 assist 0.19 launch 5.45
+  [pushers3_s42 g3 pusher] eps   512 steps  162528 | fall 0.46 len 302.7 assist 0.19 launch 5.35
+  [pushers3_s42 g3 team] eps   257 steps  112352 | fall 0.22 len 405.7 assist 0.22 launch 5.76
+[pushers3_s42] gen 3 pusher phase: 654 episodes, fall 0.47, assist 0.19, launches 5.40 (466s)
+[pushers3_s42] gen 3 team   phase: 505 episodes, fall 0.27, assist 0.23, launches 5.63 (466s)
+  [pushers3_s42 g4 pusher] eps   256 steps   86592 | fall 0.43 len 315.0 assist 0.19 launch 5.39
+  [pushers3_s42 g4 pusher] eps   513 steps  165472 | fall 0.46 len 298.0 assist 0.21 launch 5.31
+  [pushers3_s42 g4 team] eps   256 steps   99264 | fall 0.27 len 372.7 assist 0.27 launch 5.45
+[pushers3_s42] gen 4 pusher phase: 637 episodes, fall 0.45, assist 0.22, launches 5.29 (620s)
+[pushers3_s42] gen 4 team   phase: 492 episodes, fall 0.25, assist 0.25, launches 5.60 (620s)
+  [pushers3_s42 g5 pusher] eps   256 steps   88864 | fall 0.42 len 318.9 assist 0.23 launch 5.40
+  [pushers3_s42 g5 pusher] eps   512 steps  176768 | fall 0.38 len 334.0 assist 0.22 launch 5.48
+  [pushers3_s42 g5 team] eps   256 steps  113024 | fall 0.20 len 414.2 assist 0.19 launch 5.71
+[pushers3_s42] gen 5 pusher phase: 591 episodes, fall 0.40, assist 0.23, launches 5.42 (778s)
+[pushers3_s42] gen 5 team   phase: 483 episodes, fall 0.22, assist 0.20, launches 5.66 (778s)
+  [pushers3_s42 g6 pusher] eps   256 steps   80000 | fall 0.51 len 270.5 assist 0.25 launch 5.26
+  [pushers3_s42 g6 pusher] eps   512 steps  154656 | fall 0.44 len 306.9 assist 0.23 launch 5.37
+  [pushers3_s42 g6 team] eps   256 steps  103744 | fall 0.29 len 375.6 assist 0.21 launch 5.60
+  [pushers3_s42 g6 team] eps   512 steps  195936 | fall 0.30 len 365.4 assist 0.23 launch 5.50
+[pushers3_s42] gen 6 pusher phase: 686 episodes, fall 0.49, assist 0.25, launches 5.27 (948s)
+[pushers3_s42] gen 6 team   phase: 523 episodes, fall 0.30, assist 0.22, launches 5.55 (948s)
