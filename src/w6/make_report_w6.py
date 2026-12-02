@@ -12,7 +12,7 @@ and writes
     runs/workshop6/figures/*.png          (report figures)
     runs/workshop6/generated/*.tex        (table rows + macros.tex)
 
-Every number quoted in ``reports/group5_medical_final_report.tex`` comes from
+Every number quoted in ``reports/workshop6/group5_medical_final_report.tex`` comes from
 ``generated/macros.tex``, so the report can always be regenerated from the
 checkpoints and code.
 

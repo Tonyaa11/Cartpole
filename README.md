@@ -227,12 +227,12 @@ Each workshop has a dedicated Colab notebook that clones the repository and runs
 ├── configs/
 │   └── sweep.json                     # W3: 6 DQN hyperparameter configurations
 ├── reports/
-│   ├── group5_workshop1.tex / .pdf    # IEEE-style reports (LaTeX source + compiled PDF)
-│   ├── group5_workshop2.tex / .pdf
-│   ├── group5_workshop3.tex / .pdf
-│   ├── group5_workshop4.tex / .pdf
-│   ├── group5_workshop5.tex / .pdf
-│   ├── group5_medical_final_report.tex / .pdf   # Workshop 6 (final report)
+│   ├── workshop1/                     # group5_workshop1.tex / .pdf: IEEE-style report (LaTeX source + compiled PDF)
+│   ├── workshop2/                     # group5_workshop2.tex / .pdf
+│   ├── workshop3/                     # group5_workshop3.tex / .pdf
+│   ├── workshop4/                     # group5_workshop4.tex / .pdf
+│   ├── workshop5/                     # group5_workshop5.tex / .pdf
+│   ├── workshop6/                     # group5_medical_final_report.tex / .pdf (Workshop 6 final report)
 │   └── final_project/                 # Final project: 5 documents (.tex + .pdf), sections/, refs.bib
 ├── scripts/
 │   ├── integration_test.py            # quick end-to-end check of all workshops
@@ -651,7 +651,7 @@ Source: `runs/workshop5/robust_results.json`.
 Team 5's medical adaptation (`teams_distribution.pdf`: *"(W6) Medical robotics control adaptation"*). The
 techniques of W1–W5 are transferred to a **powered ankle exoskeleton that assists standing balance** during
 perturbation-based balance training (see §1 for the virtual-patient cohort). Final report:
-`reports/group5_medical_final_report.pdf`.
+`reports/workshop6/group5_medical_final_report.pdf`.
 
 | CartPole (W1–W5) | Standing patient + ankle exoskeleton (W6) |
 |---|---|
@@ -716,7 +716,7 @@ Google Colab: open `notebooks/workshop6_colab.ipynb` and run all cells (the chec
 | `src/medical_metrics.py` | `src/w6/medical_metrics.py` |
 | `src/interpretability.py` | `src/w6/interpretability.py` |
 | `src/evaluate_medical.py` | `src/w6/evaluate_medical.py` |
-| `groupN_medical_final_report.pdf` | `reports/group5_medical_final_report.pdf` |
+| `groupN_medical_final_report.pdf` | `reports/workshop6/group5_medical_final_report.pdf` |
 | Medical dataset links | §1 (virtual cohort; parameter sources cited) |
 | Medical model checkpoints | `checkpoints/workshop6/` (`pred_lstm_finetune_s42.pt` = main fall predictor, `ctrl_*.pt` controllers) |
 | Explanations / visualisations | `runs/workshop6/explanations.json`, `runs/workshop6/figures/` |

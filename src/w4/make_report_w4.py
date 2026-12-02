@@ -12,7 +12,7 @@ Reads the JSON/CSV files written by ``train_ae.py``, ``evaluate_ae.py`` and
     tab-sweep.tex      anomaly ROC-AUC per latent size / beta and training regime
     tab-latent.tex     separability of the four representations
 
-``reports/group5_workshop4.tex`` \\input's these files, so after re-running the
+``reports/workshop4/group5_workshop4.tex`` \\input's these files, so after re-running the
 experiments the report is updated without editing any number by hand.
 
 Usage

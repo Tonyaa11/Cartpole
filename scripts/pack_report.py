@@ -21,8 +21,9 @@ The zip contains a flat structure Overleaf expects:
     generated/<table>.tex  (from runs/workshop<N>/generated/, W3 onwards)
 
 The .tex file inside the zip uses  figures/#3.png  and  generated/xxx  paths,
-which is the Overleaf convention.  The source .tex in reports/ uses
-\\graphicspath so that it compiles locally without copying anything.
+which is the Overleaf convention.  The source .tex lives in its own folder,
+reports/workshop<N>/, and uses \\graphicspath and \\input paths of the form
+../../runs/workshop<N>/... so that it compiles in place without copying anything.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def _tex_for_overleaf(src: Path, workshop: int) -> str:
     text = src.read_text(encoding="utf-8")
 
     # Point \graphicspath at figures/ only. The local line has nested braces,
-    # \graphicspath{{../runs/workshopN/figures/}{figures/}}, so the pattern must
+    # \graphicspath{{../../runs/workshopN/figures/}{figures/}}, so the pattern must
     # consume every {...} group (a plain [^}]+ stops at the first brace and leaves
     # a dangling "{figures/}}" that breaks the document).
     text = re.sub(r"\\graphicspath\{(?:\{[^{}]*\})+\}", lambda m: r"\graphicspath{{figures/}}", text)
@@ -66,18 +67,38 @@ def _tex_for_overleaf(src: Path, workshop: int) -> str:
         r"\\includegraphics\1{figures/\2}",
         text,
     )
-    # Revert \input paths: ../runs/workshopN/generated/X -> generated/X
+    # Revert \input paths: ../../runs/workshopN/generated/X -> generated/X
+    # (one or more "../" so that a report one or two folders deep both work)
     text = re.sub(
-        r"\.\./runs/workshop\d+/generated/",
+        r"(?:\.\./)+runs/workshop\d+/generated/",
         "generated/",
         text,
     )
     return text
 
 
+def _find_tex(name: str, workshop: int) -> Path:
+    """Locate a report's .tex source.
+
+    Args:
+        name: file name of the report without extension (e.g. "group5_workshop3").
+        workshop: workshop number (1-6).
+
+    Returns:
+        reports/workshop<N>/<name>.tex, the current layout; reports/<name>.tex when
+        only the old flat layout exists; the current-layout path if neither exists
+        (pack() then reports it as missing).
+    """
+    current = REPORTS / f"workshop{workshop}" / f"{name}.tex"
+    old_flat = REPORTS / f"{name}.tex"
+    if current.exists() or not old_flat.exists():
+        return current
+    return old_flat
+
+
 def pack(workshop: int) -> Path:
     name = REPORT_NAMES.get(workshop, f"group5_workshop{workshop}")
-    tex_src = REPORTS / f"{name}.tex"
+    tex_src = _find_tex(name, workshop)
     fig_dir = RUNS / f"workshop{workshop}" / "figures"
     gen_dir = RUNS / f"workshop{workshop}" / "generated"
     out_zip = DIST / f"{name}_overleaf.zip"
