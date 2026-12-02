@@ -124,7 +124,9 @@ def scripts_without_src_path() -> list[str]:
             (isinstance(n, ast.ImportFrom) and n.level == 0 and (n.module or "").split(".")[0] in {"w1", "w2", "w3", "w4"})
             or (isinstance(n, ast.Import) and any(a.name.split(".")[0] in {"w1", "w2", "w3", "w4"} for a in n.names))
             for n in ast.walk(tree))
-        if uses_pkg and marker not in f.read_text(encoding="utf-8"):
+        # files directly in src/ (train.py, evaluate.py, ...) insert their own folder instead
+        mk = marker if f.parent != SRC else "sys.path.insert(0, str(Path(__file__).resolve().parent))"
+        if uses_pkg and mk not in f.read_text(encoding="utf-8"):
             bad.append(str(f.relative_to(ROOT)))
     return bad
 
@@ -553,25 +555,103 @@ def test_w6() -> bool:
     return ok
 
 
+def test_final() -> bool:
+    """Final project: physics, perception, game rules, learners, self-play snapshots and results."""
+    _header("Final project — Multi-agent game playing (Push-and-Balance + rehab session)")
+    ok = True
+    try:
+        import numpy as np
+        import torch
+        from agents.heuristics import FixedGuardian, MinimaxPusher, PDBalancer, RandomPusher
+        from agents.roles import make_learner
+        from environment import physics
+        from environment.codebook import get_codebook
+        from environment.perception import Perception, w1_features
+        from environment.push_balance import GameConfig, PushBalanceEnv
+        from environment.rollout import GameRunner, Learners
+        from evaluation.gametheory import solve_zero_sum
+        from w1.features import build_features
+        from w3.env import cartpole_dynamics
+
+        rng = np.random.RandomState(0)
+        S = rng.uniform(-0.2, 0.2, (50, 4))
+        F = np.where(rng.rand(50) < 0.5, -10.0, 10.0)
+        a = physics.step_dynamics(S, F, np.zeros(50), np.zeros(50), physics.PoleParams())
+        b = np.stack([cartpole_dynamics(s, f) for s, f in zip(S, F)])
+        ok &= _check("physics = W3 dynamics without push / assist", np.abs(a - b).max() < 1e-12)
+        a2 = physics.step_dynamics(S, F, np.full(50, 0.8), np.zeros(50), physics.PoleParams())
+        ok &= _check("a push to the right tilts the pole to the right", np.all(a2[:, 3] > a[:, 3]))
+        cb = get_codebook("gan")
+        ok &= _check(f"GAN push vocabulary {cb['waves'].shape}, peak 1",
+                     cb["waves"].shape == (8, 32) and np.allclose(np.abs(cb["waves"]).max(axis=1), 1.0))
+        # W1 features computed online = W1 pipeline on the same rows
+        import pandas as pd
+        W = rng.normal(0, 0.05, (1, 16, 5)).astype(np.float32)
+        W[0, :, 4] = rng.randint(0, 2, 16)
+        df = pd.DataFrame(W[0], columns=["x", "x_dot", "theta", "theta_dot", "action"]).assign(episode=0)
+        ref = build_features(df).to_numpy()[-1]
+        # W1 rounds the angle limit to 0.2095 rad, the game uses 12 deg exactly (0.20944): margin differs by 6e-5
+        ok &= _check("online W1 features = W1 build_features (within 1e-4)", np.allclose(w1_features(W)[0], ref, atol=1e-4))
+        perc = Perception(4)
+        P = perc.compute()
+        ok &= _check("perception: W2 hidden 64 + risk, W4 latent 2", P["w2_h"].shape == (4, 64) and P["z"].shape == (4, 2))
+        env = PushBalanceEnv(4, GameConfig(), cb["waves"], seed=0)
+        out = env.step(np.ones(4, int), np.zeros(4, int), np.full((4, 1), 1))
+        ok &= _check("pusher launch consumes budget, force = peak x shape",
+                     np.all(env.budget[:, 0] == 5) and np.allclose(out["f_push"], 0.8 * cb["waves"][0, 0]))
+        ok &= _check("constant-sum rewards (team + pusher = shaping 0 at the start)",
+                     np.allclose(out["r_team"] + out["r_push"][:, 0], 0.0, atol=1e-6))
+        cfg = GameConfig()
+        res = GameRunner(cfg, cb["waves"], 16, 1).run([PDBalancer()], [FixedGuardian(0)], [RandomPusher()],
+                                                     np.ones(1), np.ones(1), episodes=16)
+        ok &= _check(f"PD team vs random pusher: fall rate {res['episodes'].fell.mean():.2f}",
+                     len(res["episodes"]) >= 16)
+        bal = make_learner("balancer", 2, 8, seed=0)
+        pus = make_learner("pusher", 17, 8, seed=1)
+        r = GameRunner(cfg, cb["waves"], 8, 2).run([None], [FixedGuardian(0)], [None], np.ones(1), np.ones(1),
+                                                   steps=6000, learners=Learners(balancer=bal, pushers=[pus]))
+        ok &= _check(f"PPO learners run and update (balancer {bal.updates}, pusher {pus.updates} updates)",
+                     bal.updates >= 1 and len(r["episodes"]) > 0)
+        A = np.array([[0.0, 1.0], [1.0, 0.0]])
+        ne = solve_zero_sum(A)
+        ok &= _check("Nash of matching pennies = (1/2, 1/2), value 1/2",
+                     np.allclose(ne["row"], 0.5, atol=1e-6) and abs(ne["value"] - 0.5) < 1e-6)
+        ck = ROOT / "checkpoints" / "final" / "main_s42"
+        ok &= _check("self-play snapshots of main_s42", (ck / "gen1_balancer.pt").exists())
+        res_dir = ROOT / "runs" / "final" / "results"
+        for f in ("crossplay_main.csv", "gametheory_main.json", "baselines.csv", "ablations.csv"):
+            ok &= _check(f"runs/final/results/{f}", (res_dir / f).exists())
+        from environment.rehab_session import RehabConfig, RehabSession
+        from train_rehab import ConstExo, ConstMonitor, ProtocolTherapist, load_cohort_split, rehab_waves, run_sessions
+        env = RehabSession(load_cohort_split("val").iloc[:4], 4, RehabConfig(trial_s=5.0), rehab_waves(), 0)
+        rr = run_sessions(env, ConstExo(2), ConstMonitor(1), ProtocolTherapist(p=0.5), 1)["patients"]
+        ok &= _check(f"rehab session (4 patients, W6 PD assist): falls {rr.fell.mean():.2f}", len(rr) == 4)
+    except Exception:
+        print(FAIL + "  final-project pipeline")
+        traceback.print_exc()
+        ok = False
+    return ok
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
-TESTS = {1: test_w1, 2: test_w2, 3: test_w3, 4: test_w4, 5: test_w5, 6: test_w6}
+TESTS = {1: test_w1, 2: test_w2, 3: test_w3, 4: test_w4, 5: test_w5, 6: test_w6, 7: test_final}
 
 
 def main() -> None:
     """Run the repository checks and the selected workshop tests."""
-    p = argparse.ArgumentParser(description="Integration tests for all workshops")
-    p.add_argument("--w", nargs="+", type=int, default=[1, 2, 3, 4, 5, 6],
-                   choices=[1, 2, 3, 4, 5, 6], metavar="N", help="workshops to test")
+    p = argparse.ArgumentParser(description="Integration tests for all workshops (7 = final project)")
+    p.add_argument("--w", nargs="+", type=int, default=[1, 2, 3, 4, 5, 6, 7],
+                   choices=[1, 2, 3, 4, 5, 6, 7], metavar="N", help="workshops to test (7 = final project)")
     args = p.parse_args()
 
     results: dict[str, bool] = {}
     t0 = time.time()
     results["Repository"] = test_repo()
     for n in args.w:
-        results[f"Workshop {n}"] = TESTS[n]()
+        results["Final project" if n == 7 else f"Workshop {n}"] = TESTS[n]()
 
     elapsed = time.time() - t0
     _header(f"Summary  ({elapsed:.1f}s)")
