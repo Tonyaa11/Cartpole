@@ -1,0 +1,129 @@
+% ===========================================================================
+\section{Background and Related Work}
+\label{sec:background}
+% ===========================================================================
+
+\subsection{Games as a laboratory for learning agents}
+
+Games have been the proving ground of machine learning since Samuel's checkers
+player~\cite{samuel1959}, which already improved by playing against copies of itself.
+TD-Gammon~\cite{tesauro1995} learned backgammon from self-play with a neural value function;
+AlphaGo~\cite{silver2016} combined supervised pre-training, self-play policy gradients, a value
+network and tree search; AlphaZero~\cite{silver2018} removed the human data; and
+AlphaStar~\cite{vinyals2019} needed a whole \emph{league} of agents, including exploiters, to
+avoid the strategy cycles of plain self-play in StarCraft~II. Three lessons from this line of work
+guide our design: a learned state evaluation (value network) is central; self-play needs a
+population of past opponents to be stable; and the quality of a strategy can only be judged
+against a set of opponents, not in isolation.
+
+Self-play also produces \emph{emergent} behaviour that was not programmed. Bansal
+\emph{et al.}~\cite{bansal2018} showed that simple competitive rewards in physics environments
+yield complex motor skills, and Baker \emph{et al.}~\cite{baker2020} observed a sequence of
+strategies and counter-strategies (an ``autocurriculum'') in hide-and-seek. Tampuu
+\emph{et al.}~\cite{tampuu2017} showed that changing only the reward of two Pong agents moves them
+between competition and cooperation, and Leibo \emph{et al.}~\cite{leibo2017} studied how
+cooperation emerges in sequential social dilemmas. Our game is small, but it has the same
+ingredients: a cooperative team with a private cost, an adversary, and heterogeneous roles.
+
+\subsection{Multi-agent reinforcement learning}
+
+The standard model is the stochastic (Markov) game~\cite{shapley1953,littman1994}: at each state
+every agent chooses an action, the joint action drives the transition, and each agent receives its
+own reward. Fully cooperative games give all agents the same reward; zero-sum games oppose two
+sides; general-sum games mix both. Surveys~\cite{busoniu2008,panait2005,hernandezleal2019,
+zhang2021marl} identify the core difficulties: each agent faces a non-stationary environment
+because the others learn; credit must be assigned among teammates; equilibrium selection is
+ambiguous; and the joint action space grows exponentially with the number of agents.
+
+Two families of algorithms address them. \emph{Independent learners} treat the other agents as
+part of the environment~\cite{matignon2012}; they are simple and scale well but have no
+convergence guarantees. \emph{Centralised training with decentralised execution} gives the critics
+access to global information during training: MADDPG~\cite{lowe2017} learns a centralised
+critic per agent for mixed cooperative-competitive tasks, COMA~\cite{foerster2018} uses a
+counterfactual baseline for credit assignment, and MAPPO~\cite{yu2022mappo} shows that PPO with
+careful implementation details is a strong baseline in cooperative games. Independent PPO, in
+which each agent has its own critic, performs surprisingly close to centralised methods on
+standard benchmarks~\cite{dewitt2020}. We use independent PPO for the three agents and test
+coordination explicitly; Shoham \emph{et al.}~\cite{shoham2007} remind us that in multi-agent
+learning the question (what should the agents converge to, and why) must be stated together with
+the algorithm, which is why our evaluation is built on game-theoretic quantities.
+
+The learning algorithms themselves come from single-agent RL. Policy-gradient
+methods~\cite{williams1992} and actor-critics~\cite{konda2000,mnih2016} learn a stochastic policy
+and a value function; PPO~\cite{schulman2017ppo} keeps each update close to the data-collecting
+policy with a clipped surrogate objective; GAE~\cite{schulman2016gae} trades bias and variance in
+the advantage estimates. Value-based DQN~\cite{mnih2015} and Double DQN~\cite{vanhasselt2016}, the
+algorithms of Workshop~3, learn from a replay buffer, which becomes stale when opponents change.
+Options~\cite{sutton1999options} extend all of these to actions that last several steps, the
+semi-Markov setting of our pusher. Potential-based shaping~\cite{ng1999shaping} preserves optimal
+policies in single-agent problems, and Devlin and Kudenko~\cite{devlin2011} showed it does not
+change the Nash equilibria of multi-agent ones.
+
+\subsection{Populations, equilibria and empirical game theory}
+
+In a two-player zero-sum game, von Neumann's minimax theorem~\cite{vonneumann1928} guarantees a
+value and optimal mixed strategies, which are the Nash equilibria~\cite{nash1951} of the game and
+can be found by linear programming. Fictitious play~\cite{brown1951} lets each player best-respond
+to the empirical mixture of the opponent's past strategies and converges in zero-sum games;
+fictitious self-play~\cite{heinrich2015} brings it to RL with learned best responses. Policy-Space
+Response Oracles (PSRO)~\cite{lanctot2017psro} generalise the idea: keep a population of policies,
+compute a meta-strategy over it from the empirical payoff matrix, and add a new best response.
+Empirical game-theoretic analysis~\cite{wellman2006} studies such payoff matrices estimated by
+simulation, and Balduzzi \emph{et al.}~\cite{balduzzi2019} defined measures of progress for
+populations (relative population performance) and warned that many games are partly
+\emph{non-transitive}: A beats B, B beats C and C beats A. Czarnecki \emph{et al.}~\cite{czarnecki2020}
+argued that real games look like ``spinning tops'': a transitive dimension of skill with
+non-transitive cycles at each skill level. These tools let us ask whether our agents improved in
+absolute terms, or only chased each other around a cycle.
+
+\subsection{Adversaries, robustness and curricula}
+
+Training a controller against a learned adversary that applies disturbance forces is the idea of
+Robust Adversarial RL (RARL)~\cite{pinto2017}, which alternates the training of a protagonist and
+an adversary and yields policies robust to model changes. Domain and dynamics
+randomisation~\cite{tobin2017,peng2018} and ensembles of models~\cite{rajeswaran2017} are
+non-adversarial alternatives. Adversaries can also be harmful: Gleave
+\emph{et al.}~\cite{gleave2020} trained \emph{adversarial policies} that beat strong self-play agents
+through unnatural behaviour, and Wang \emph{et al.}~\cite{wang2023go} found such exploits even in
+superhuman Go programs. Exploitability against a freshly trained opponent is therefore a stricter
+test than performance against the training population, and we use it. Finally, an adversary can
+be a teacher: PAIRED~\cite{dennis2020} trains an adversarial environment designer to produce a
+curriculum, and Goal GAN~\cite{florensa2018} uses a GAN to generate goals of the right difficulty.
+Our therapist in the clinical mode plays exactly this role: it is rewarded for challenging the
+patient without causing falls.
+
+\subsection{Deep learning components from Workshops 1--5}
+
+Workshop~1 built rule-based and classical supervised baselines for failure prediction on
+CartPole trajectories, with 16 engineered features~\cite{w1report}. Workshop~2 replaced them by a
+two-layer LSTM~\cite{hochreiter1997} over the last 16 steps. Workshop~3 trained a DQN controller
+with potential-based reward shaping. Workshop~4 learned unsupervised
+representations with autoencoders and a $\beta$-VAE~\cite{kingma2014vae,higgins2017}. Workshop~5
+trained conditional Wasserstein GANs with gradient penalty~\cite{goodfellow2014,gulrajani2017} as
+data augmenters and as a sensor-spoofing attacker of the DQN. Workshop~6 transferred the predictors
+and the controller to a balance-assist ankle exoskeleton on a virtual patient cohort and trained a
+perturbation GAN for stress testing~\cite{w6report}. The final project is built on these
+components: recurrent world summaries of this kind are also what model-based agents use to act
+on compact states~\cite{ha2018}.
+
+\subsection{Medical context: rehabilitation as a care team}
+
+Falls are a leading cause of injury in older adults, and perturbation-based balance training (PBT)
+reduces falls by repeatedly exposing patients to controlled losses of balance under
+supervision~\cite{mansfield2015,gerards2017}. A PBT session involves a small team: the therapist
+chooses the perturbations, a harness or a spotter prevents injury, and increasingly a powered
+orthosis or exoskeleton assists the ankle~\cite{emmens2018,young2017}. The difficulty of the
+perturbations should sit at the \emph{challenge point}~\cite{guadagnoli2004}: hard enough to drive
+motor learning, not so hard that the patient falls or loses confidence, and robotic training is
+most effective when it assists only as needed~\cite{marchalcrespo2009}. Balance itself is well
+described by an inverted pendulum controlled with sensory delays~\cite{winter1995,peterka2002},
+and the extrapolated centre of mass gives a margin of stability that predicts falls~\cite{hof2005}.
+
+RL for treatment decisions is an active field~\cite{yu2021rlhealth}, from sepsis
+management~\cite{komorowski2018} to rehabilitation robotics, but its guidelines insist on
+evaluation against clinical baselines, on held-out patients, on subgroup analysis and on outputs
+clinicians can check~\cite{gottesman2019,wiens2019,kelly2019}. Safe RL~\cite{garcia2015} and the
+standards for rehabilitation robots and medical software~\cite{iec80601,iso14971,iec62304} set the
+constraints any deployment would face. Multi-agent RL adds a further question that matters in
+medicine: whether agents with different responsibilities learn to cooperate rather than
+interfere~\cite{dafoe2021}.

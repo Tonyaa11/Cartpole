@@ -1,0 +1,23 @@
+\begin{abstract}
+This document connects Group~5's multi-agent game to its medical domain and validates it there. In
+\emph{Push-and-Balance}, a balancer and a guardian cooperate against a pusher on a cart-pole; in a
+session of perturbation-based balance training (PBT), the same three roles are an exoskeleton
+controller, a safety monitor and a therapist who must challenge the patient without making them
+fall. The three agents were transferred from the game and from Workshop~6 (the exoskeleton from the
+W6 DQN, the monitor from the game's guardian reading the W6 LSTM, the therapist from the game's
+pusher with a new output layer over GAN shapes, directions and intensities), fine-tuned together on
+the W6 virtual patients, and validated on 100 held-out patients against the W6 standard of care. The
+learned care team falls in \RhLearnedclinicalsFourTwoXProtocolFalls\,\% of the trials with the
+protocol therapist, against \RhWSixriskgatedXProtocolFalls\,\% for the risk-gated W6 assist and
+\RhWSixPDalwaysXProtocolFalls\,\% for the always-on W6 assist, while assisting almost never. The learned clinical therapist increases the
+near-fall training stimulus about fifteen-fold through dose escalation; it is safe only with a safety
+net and it does not personalise the dose, so older patients and patients with neural delay take most
+of the added falls. We describe outputs meaningful to clinicians, the limits of this \emph{in silico}
+validation, and how the agents would be integrated with clinical systems (real-time safety envelope,
+therapist-in-the-loop, HL7 FHIR records) under the applicable standards and Colombian regulation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Rehabilitation robotics, perturbation-based balance training, multi-agent reinforcement learning,
+clinical validation, fairness, HL7 FHIR, medical device software.
+\end{IEEEkeywords}

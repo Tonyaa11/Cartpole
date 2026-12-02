@@ -1,0 +1,29 @@
+\begin{abstract}
+This document reports the experiments of Group~5's final project (Team~5, ``Multi-Agent Game
+Playing''). In \emph{Push-and-Balance}, a balancer and a guardian cooperate to keep a cart-pole up
+while a pusher spends six GAN-generated pushes to make it fall; the three agents are PPO
+actor-critics trained by population self-play from the W3 DQN and W1-style heuristic opponents. We
+report learning curves over six generations and three seeds, the cross-play of all snapshots, the
+evolution of the agents' strategies, the coordination that emerged inside the team, the comparison
+with rule-based baselines, ablations that remove the GAN, the deep perception, the deep policies,
+self-play, the guardian and the transfer from W3, and an analysis of failures. Learned teams survive
+the random, greedy and minimax pushers in almost every game (at most \BlPusherGreedyVsLearned\,\%
+falls), while the learned pushers defeat every rule-based team in every game; self-play produces an
+arms race in which the side trained last usually wins, a pusher strategy of back-to-back pushes, and
+a guardian that learns an extrapolated-centre-of-mass intervention rule on its own.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Multi-agent reinforcement learning, self-play, PPO, ablation study, emergent behaviour, CartPole.
+\end{IEEEkeywords}
+
+\section*{Context}
+
+The game, the agents, the training schedule and the evaluation protocol are specified in the System
+Design Document; the game-theoretic analysis of the learned populations and the scalability,
+robustness and generalisation tests are in the Multi-Agent Analysis Report. In brief: the balancer
+moves the cart every 20~ms; the guardian can switch on a costly assist torque, reading the W2 LSTM and
+W4 $\beta$-VAE features; the pusher chooses when to launch one of eight GAN push shapes in either
+direction (budget 6, 0.64~s each). Each self-play generation trains the pusher against a pool of team
+snapshots and then the team against a pool of pusher snapshots; generation~0 contains the W3 DQN, a
+PD + XcoM heuristic team and the random, greedy and minimax pushers.

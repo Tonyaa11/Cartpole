@@ -1,0 +1,310 @@
+% ===========================================================================
+\section{System Design}
+\label{sec:design}
+% ===========================================================================
+
+This section describes \emph{what} the system is and \emph{why} it is built that way. The
+implementation (code layout, runtime, reproducibility) is in Section~\ref{sec:impl}.
+
+\subsection{Requirements and design decisions}
+\label{sec:req}
+
+The brief of Team~5 asks for reinforcement-learning agents trained with self-play, neural
+networks of Workshop~2 for state evaluation, autoencoders of Workshop~4 for state
+representation, optionally GANs of Workshop~5 for adversarial agents or curricula, the rule-based
+heuristics of Workshop~1 (minimax, greedy) as baselines, an analysis of emergent strategies, and a
+medical application in ``medical team coordination or treatment decision-making under
+uncertainty''. Every agent must use both deep learning and reinforcement learning.
+Table~\ref{tab:req} maps each requirement to the design decision that answers it.
+
+\begin{table}[!t]
+\centering
+\caption{Requirements of the brief and how the system meets them.}
+\label{tab:req}
+\footnotesize
+\begin{tabularx}{\textwidth}{L{3.6cm}Xl}
+\toprule
+Requirement (brief, Team 5) & Design decision & Where \\
+\midrule
+RL agents trained with self-play (DQN / PG / actor-critic) & Three PPO actor-critic agents trained by population self-play (fictitious-play style pools); a Double-DQN pilot is kept as a negative result & \texttt{src/agents}, \texttt{src/train.py} \\
+W2 networks for state evaluation & The frozen W2 LSTM gives the guardian and the pusher a 64-D summary of the last 16 readings and a calibrated fall risk; every agent has a learned critic $V(s)$ & \texttt{environment/perception.py} \\
+W4 autoencoders for state representation & The frozen W4 $\beta$-VAE encoder maps the 16 W1 features to a 2-D latent state used by the guardian and the pusher & \texttt{environment/perception.py} \\
+W5 GANs for adversarial agents & The adversary acts through a vocabulary of push shapes \emph{generated} by the perturbation WGAN-GP (critic warm-started from the W5 attacker); the W5 sensor-spoofing attacker is an unseen adversary in the robustness tests & \texttt{environment/codebook.py} \\
+W1 rule-based heuristics (minimax, greedy) & Generation-0 opponents and baselines: PD and minimax balancers; random, greedy and minimax pushers; threshold and W1-model guardians & \texttt{agents/heuristics.py} \\
+Every agent uses DL + RL & All three agents are deep actor-critics trained with RL; the guardian and the pusher also read deep (W2, W4) features & \texttt{agents/roles.py} \\
+Emergent strategies, Nash / Pareto analysis & Cross-play of all snapshots, empirical meta-game solved by linear programming, exploiters, Pareto fronts & \texttt{src/evaluate.py} \\
+W6 medical application & The same three roles as a perturbation-based balance-training session: exoskeleton, safety monitor and therapist on the W6 virtual patients & \texttt{environment/rehab\_session.py} \\
+Reproducibility & Seeds, configurations and logs saved per run; one command per stage; integration test & \texttt{README.md} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three decisions shape everything else.
+
+\textbf{(1) A game built from the project's own environment.} Workshops 1--6 all studied the
+same plant, the cart-pole of Barto \emph{et al.}~\cite{barto1983}, and the same failure event. Instead
+of moving to a board game, we turned the cart-pole into a \emph{three-role} game whose roles are
+the ones a real care team has: someone who keeps the system stable (the \emph{balancer}), someone
+who watches the risk and intervenes only when needed (the \emph{guardian}), and an external
+source of disturbances (the \emph{pusher}). This keeps every earlier model useful with its
+original inputs, and it makes the medical application a change of parameters, not a new project
+(\secref{sec:domain}{see the Domain Integration document}).
+
+\textbf{(2) Roles with different action spaces and time scales.} The balancer acts every 20~ms
+with a binary force; the guardian acts every 20~ms with a binary, costly assist; the pusher makes
+a few discrete, temporally extended decisions per episode (\emph{options}~\cite{sutton1999options}).
+Heterogeneous roles make the coordination problem non-trivial: the team must decide \emph{who}
+reacts to a push, and the pusher must decide \emph{when} to spend a limited budget.
+
+\textbf{(3) Population self-play instead of plain alternating training.} Training each side
+only against the latest opponent produces strategy cycling in games with non-transitive
+structure~\cite{balduzzi2019,czarnecki2020}. Each side therefore trains against a growing pool
+of frozen snapshots of the other side (fictitious self-play~\cite{brown1951,heinrich2015} with
+learned best responses, in the spirit of PSRO~\cite{lanctot2017psro} and RARL~\cite{pinto2017}).
+
+\subsection{The Push-and-Balance game}
+\label{sec:game}
+
+\fig{\textwidth}{fig_architecture}{System architecture. The game (left) produces noisy readings;
+the frozen perception modules of earlier workshops turn the last 16 readings into features
+(centre); three PPO agents act on the game (right). Bottom: payoffs and the self-play loop.}{fig:arch}
+
+\textbf{Physics.} The cart-pole of Workshops 1--5 (Gymnasium \texttt{CartPole-v1} constants,
+explicit Euler, $\Delta t=20$~ms) is extended with the two physical channels of the new agents
+(Fig.~\ref{fig:arch}). The pusher applies a horizontal force $F_p$ at the centre of mass of the
+pole and the guardian can switch on an assist torque $Q_a$ about the pivot. With generalised
+coordinates $(x,\theta)$, the virtual work of $F_p$ applied at $(x+l\sin\theta,\ l\cos\theta)$ is
+$F_p\,\delta x + F_p\, l\cos\theta\,\delta\theta$, so the generalised forces are
+\begin{equation}
+Q_x = F_c + F_p, \qquad Q_\theta = F_p\, l \cos\theta + Q_a ,
+\end{equation}
+and the CartPole equations become
+\begin{align}
+\ddot\theta &= \frac{g\sin\theta - \cos\theta\,\dfrac{Q_x + m l\dot\theta^2\sin\theta}{M} + \dfrac{Q_\theta}{m l}}
+{l\left(\frac{4}{3} - \frac{m\cos^2\theta}{M}\right)}, \qquad
+\ddot x = \frac{Q_x + m l\dot\theta^2\sin\theta}{M} - \frac{m l\,\ddot\theta\cos\theta}{M},
+\end{align}
+with cart force $F_c=\pm10$~N, pole mass $m=0.1$~kg, half-length $l=0.5$~m and total mass
+$M=1.1$~kg. With $F_p=Q_a=0$ they reduce exactly to the dynamics of Workshop~3 (checked to machine
+precision by the integration test). An episode fails when $|\theta|>12^\circ$ or $|x|>2.4$~m and is
+truncated after 500 steps (10~s).
+
+\textbf{Pushes.} When idle, the pusher either waits 0.1~s (5 steps) or launches a push
+$F_p(t)=s\,F_{\max}\,w_k(t-t_0)$ for 0.64~s (32 steps), with direction $s=\pm1$, shape $w_k$ from a
+vocabulary of $K=8$ waveforms of peak 1, and $F_{\max}=0.8$~N. It has a budget of 6 launches per
+episode, so \emph{when} it pushes matters as much as \emph{how}. The peak was calibrated so
+that the game is neither trivial nor hopeless: at 1.2~N the best heuristic team fell in almost
+every game; at 0.8~N a PD balancer survives isolated pushes but not well-timed sequences
+(Section~\ref{sec:impl}).
+
+\textbf{Assist.} While the guardian assists, the pole receives the saturated spring-damper torque
+$Q_a=\mathrm{clip}\big(-(k_p\theta+k_d\dot\theta),\pm q_{\max}\big)$ with $k_p=2$~N\,m/rad,
+$k_d=0.3$~N\,m\,s/rad and $q_{\max}=0.3$~N\,m, like a spotter's hand or the assist torque of the W6
+exoskeleton. A push at its peak produces $0.8\times0.5=0.4$~N\,m about the pivot, more than the
+assist can cancel: the assist helps, but the balancer is still needed. Assisting costs the team
+0.3 per step (the survival reward is 1 per step), so ``always assist'' is not free.
+
+\textbf{Observations and information structure.} All agents see readings with Gaussian sensor
+noise (standard deviation 0.5\,\% of the W3 observation scales). The balancer sees the last
+reading (4 values, the input of the W3 network). The guardian sees the W2 hidden state, the W2
+fall risk, the W4 latent state and its own previous action (68 values). The pusher sees the
+reading, its remaining budget, the elapsed time, whether the guardian is assisting, the W2 risk
+and the W4 latent (10 values). No agent sees the others' policies or the push waveform being
+applied; the team must infer pushes from their effects. The game is therefore a partially
+observable, finite-horizon stochastic game~\cite{shapley1953,littman1994} between a two-agent
+team and one adversary, with simultaneous moves every 20~ms except for the pusher, whose
+decisions are options of variable length~\cite{sutton1999options}.
+
+\textbf{Payoffs.} With the danger potential of Workshop~3,
+$\Phi(s)=-\tfrac12\big[(x/2.4)^2+(\theta/\theta_{\max})^2\big]$, the per-step rewards are
+\begin{equation}
+r^{\mathrm{team}}_t = \mathbb{1}[\text{alive}] - c_a\,a^{g}_t + \big(\gamma\Phi(s_{t+1})-\Phi(s_t)\big),\qquad
+r^{\mathrm{push}}_t = -\mathbb{1}[\text{alive}] - \big(\gamma\Phi(s_{t+1})-\Phi(s_t)\big),
+\end{equation}
+with $c_a=0.3$ and $a^g_t\in\{0,1\}$ the assist. The two sides are exactly opposed in survival and
+in the potential-based shaping term, which leaves the optimal policies unchanged~\cite{ng1999shaping}
+and keeps the shaping consistent between agents~\cite{devlin2011}. The assist cost is private to
+the team, so the game is not strictly zero-sum: inside the team, the balancer and the guardian
+share one reward but face a trade-off between safety and cost. For the game-theoretic analysis we
+use the survival rate as the payoff, which is constant-sum.
+
+\subsection{Perception reused from Workshops 1, 2 and 4}
+\label{sec:perception}
+
+The guardian and the pusher do not learn their own state representation. A window of the last
+16 readings plus the balancer's previous action ($16\times5$) is turned into: (i) the 16
+hand-crafted features of Workshop~1 (raw values, distances to the limits, first differences,
+rolling means and times to the limits)~\cite{w1report}; (ii) the hidden state
+($h\in\mathbb{R}^{64}$) and the failure probability of the Workshop~2 two-layer
+LSTM~\cite{hochreiter1997}, trained on past-only 16-step windows to predict an imminent failure;
+and (iii) the mean of the Workshop~4 $\beta$-VAE encoder~\cite{kingma2014vae,higgins2017} applied
+to the W1 features, a 2-D latent state that W4 found to mix the cart position, the angle and their
+velocities (a compact summary of the physical state rather than of the failure label).
+All three modules are \emph{frozen}. Freezing keeps the representation stationary while the
+policies change (one source of non-stationarity less in a multi-agent system) and transfers the
+supervised failure knowledge of the earlier workshops into the agents~\cite{yosinski2014,pan2010}.
+In this sense the W2 network performs \emph{state evaluation} for the agents (a learned estimate
+of how dangerous the current situation is), while each agent's critic learns the value of the
+state for its own payoff. The ablation \texttt{noperc} replaces these inputs by the raw reading.
+
+\subsection{Adversarial push vocabulary from GANs (Workshop 5)}
+\label{sec:vocab}
+
+\fig{\textwidth}{fig_codebook}{The three push vocabularies (8 waveforms each, peak 1). Realism is
+the mean score of the W6 perturbation critic (higher = closer to real platform perturbations);
+impulse is $\sum_t|w_k(t)|\,\Delta t$.}{fig:codebook}
+
+A pusher that outputs a raw force every 20~ms would have a huge action space and would learn
+physically implausible chattering. Like a physiotherapist or a perturbation platform, our pusher
+chooses among a small set of realistic push shapes. The shapes come from the perturbation WGAN-GP of
+Workshop~6~\cite{goodfellow2014,gulrajani2017,w6report}, whose critic was warm-started from the
+critic of the W5 sensor-spoofing attacker: 4{,}000 latent codes are decoded, peak-normalised and
+clustered with $k$-means ($K=8$); the generated sample nearest to each centroid is kept
+(Fig.~\ref{fig:codebook}). The GAN therefore provides the \emph{adversary's action space}: a
+compact, diverse and realistic vocabulary, and a source of new shapes (unseen latent codes) for
+the generalisation tests. Two ablations replace it: \texttt{library} (prototypes of the
+hand-written perturbation library the GAN was trained on) and \texttt{pulse} (rectangular pulses
+of 2--32 steps, ablation \texttt{nogan}). All vocabularies share the 0.8~N peak, so they differ
+only in shape: the GAN shapes are bidirectional (mean realism \RealismGan, impulse
+\ImpulseGan~peak$\cdot$s), the pulses are one-sided and carry more impulse (realism
+\RealismPulse, impulse \ImpulsePulse).
+
+\subsection{Agents and learning algorithm}
+\label{sec:agents}
+
+\textbf{Networks.} The balancer's actor \emph{is} the Workshop~3 Q-network architecture
+($4\to128\to128\to2$ with fixed input scaling), whose outputs are read as policy logits
+$Q(s,a)/T$ with $T=0.05$. In the main system it starts from random weights; the ablation
+\texttt{w3init} starts from the trained W3 DQN, i.e.\ from its Boltzmann policy (transfer
+test). The guardian and the pusher use MLP actors ($68\to128\to128\to2$ and $10\to128\to128\to17$,
+ReLU, output layer initialised near zero for a near-uniform initial policy). Each agent has its
+own critic of the same width (the balancer's critic scales its input like the W3 network).
+
+\textbf{Algorithm.} Every agent is an independent PPO learner~\cite{schulman2017ppo} with
+generalised advantage estimation~\cite{schulman2016gae}. Independent PPO is a strong baseline in
+both cooperative and competitive multi-agent RL~\cite{dewitt2020,yu2022mappo}; on-policy learning
+also avoids replaying transitions collected against opponents that no longer exist. A pilot with
+Double DQN~\cite{mnih2015,vanhasselt2016} (the W3 learner) was abandoned: from scratch it needed
+more than 100k steps to balance, and starting from the W3 DQN it did not improve against pushers
+within 150k steps per phase (Section~\ref{sec:impl}).
+
+The pusher's decisions are options. For a decision taken at $t$ that lasts $k$ steps, its return
+is $R=\sum_{i<k}\gamma^i r^{\mathrm{push}}_{t+i}$ and its discount $\gamma^k$, so the TD error and
+the GAE recursion become (SMDP-GAE)
+\begin{equation}
+\delta_n = R_n + \gamma^{k_n}(1-d_n)\,V(s_{n+1}) - V(s_n), \qquad
+\hat A_n = \delta_n + \lambda\,\gamma^{k_n}(1-d_n)\,\hat A_{n+1},
+\end{equation}
+where $n$ indexes the pusher's decisions within one game and $d_n$ marks a terminal fall. The
+balancer and the guardian use the ordinary one-step version ($k=1$). Trajectories are kept per
+game slot, so GAE never mixes games. Table~\ref{tab:hyper} lists the hyperparameters. Actor and
+critic have separate Adam optimisers~\cite{kingma2015adam} and gradient clipping; a shared clip
+let the large early value loss swamp the policy gradient. Rewards are multiplied by 0.1 inside the
+learners so that value targets stay of order 1--10.
+
+\begin{table}[!t]
+\centering
+\caption{Hyperparameters of the learners and of the self-play schedule (all runs).}
+\label{tab:hyper}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+ & Balancer & Guardian & Pusher \\
+\midrule
+Actor & W3 arch.\ $4$-128-128-2, logits $Q/0.05$ & MLP 68-128-128-2 & MLP 10-128-128-17 \\
+Critic & MLP 4-128-128-1 (scaled input) & MLP 68-128-128-1 & MLP 10-128-128-1 \\
+Decision period & 20 ms & 20 ms & option: 0.1 s wait / 0.64 s push \\
+Actor / critic learning rate & $10^{-4}$ / $10^{-3}$ & $3\cdot10^{-4}$ / $10^{-3}$ & $3\cdot10^{-4}$ / $10^{-3}$ \\
+Entropy bonus & 0.001 & 0.01 & 0.01 \\
+Decisions per update (horizon) & 4096 & 4096 & 1024 \\
+Mini-batch / epochs & 256 / 8 & 256 / 8 & 128 / 8 \\
+\multicolumn{4}{l}{Common: $\gamma=0.99$, GAE $\lambda=0.95$, clip 0.2, value loss MSE, gradient-norm clip 0.5 (actor) / 1.0 (critic),}\\
+\multicolumn{4}{l}{\quad reward scale 0.1, advantages normalised per update; snapshots and evaluation sample from the policy.}\\
+\midrule
+\multicolumn{4}{l}{Self-play: 6 generations $\times$ (pusher phase + team phase) $\times$ 200k environment steps, 32 parallel games;}\\
+\multicolumn{4}{l}{\quad 2.4M steps per run; opponent drawn per episode: 50\,\% newest snapshot, 50\,\% uniform over the older ones.}\\
+\multicolumn{4}{l}{Game: push peak 0.8 N, budget 6, push 0.64 s, wait 0.1 s, assist $k_p=2$, $k_d=0.3$, $q_{\max}=0.3$ N\,m, cost 0.3/step,}\\
+\multicolumn{4}{l}{\quad sensor noise 0.5\,\% of scale, initial state $U(-0.05,0.05)$, 500 steps. Seeds 42, 7, 99.}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Population self-play}
+\label{sec:selfplay}
+
+Generation~0 is what the earlier workshops left: the W3 DQN as balancer with a guardian that never
+assists, a heuristic team (PD balancer and the extrapolated-centre-of-mass rule as guardian), and
+the three W1-style pushers (random, greedy and minimax look-ahead, all using the GAN vocabulary).
+Each later generation $k$ has two phases:
+\begin{enumerate}
+\item \textbf{Pusher phase.} The pusher learner (continuing from generation $k-1$) trains for
+200k environment steps against teams drawn from the team pool $\{\text{gen-0},\ \text{heuristic},\
+\text{team}_1,\dots,\text{team}_{k-1}\}$; then a frozen copy joins the pusher pool.
+\item \textbf{Team phase.} The balancer and the guardian learn \emph{together} (shared team
+reward, separate learners) against pushers drawn from the pusher pool
+$\{\text{random},\ \text{greedy},\ \text{minimax},\ \text{pusher}_1,\dots,\text{pusher}_k\}$; a frozen
+copy of the pair joins the team pool.
+\end{enumerate}
+Opponents are drawn per episode: the newest member with probability 0.5 and the rest uniformly.
+Frozen snapshots keep sampling their actions from the learned policy (each with its own random
+generator), so the pools contain the mixed strategies that PPO actually learned.
+This keeps every agent facing ``increasingly skilled versions'' of its opponents while still
+meeting the old ones, which counters forgetting and cycling~\cite{heinrich2015,lanctot2017psro,
+balduzzi2019}. The learners' buffers are emptied at the start of each phase because the
+opponents changed. The ablation \texttt{noselfplay} trains every phase against the generation-0
+opponents only.
+
+\subsection{Rule-based baselines (Workshop 1)}
+\label{sec:heur}
+
+The baselines are the ``rule-based heuristic agents (minimax, greedy strategies)'' of the brief,
+one or more per role, and all of them read the same noisy readings as the learners:
+\begin{itemize}
+\item \textbf{PD balancer}: push right if $\theta+0.5\dot\theta+0.01x+0.05\dot x>0$ (the W3 rule
+with weak cart centring).
+\item \textbf{Minimax balancer}: depth-10 look-ahead with the model; for each own action, the
+worst outcome over the adversary's strongest constant push ($\pm0.8$~N), choosing the action
+whose worst case is safest.
+\item \textbf{Random pusher}: launches a random shape and direction with probability 0.06 per
+decision.
+\item \textbf{Greedy pusher}: energy injection; when the pole moves away from vertical faster than
+0.15~rad/s, it pushes along the motion with the largest-impulse shape.
+\item \textbf{Minimax pusher}: one-ply look-ahead against a PD model of the team; it simulates all
+16 (shape, direction) pairs for 0.64~s and launches the one that brings the pole closest to a
+limit, either at once (predicted peak above 60\,\% of the limit) or as soon as the share of the
+budget it has used lags behind the share of the episode already played (budget pacing; without it
+a good team never offers an opening and the budget is never used).
+\item \textbf{Guardians}: never, always, the extrapolated-centre-of-mass rule
+($|\theta+\dot\theta/\omega_0|>0.5\,\theta_{\max}$, the XcoM idea of Hof~\cite{hof2005} used in W6),
+and two supervised risk models: the W1 logistic regression on W1 features and the W2 LSTM risk
+(threshold 0.5).
+\end{itemize}
+
+\subsection{From the game to a rehabilitation session}
+\label{sec:design-rehab}
+
+The same three roles describe a session of perturbation-based balance training (PBT) with an
+ankle exoskeleton~\cite{mansfield2015,gerards2017}: the \emph{exoskeleton controller} keeps the
+patient up (balancer), a \emph{safety monitor} decides when to switch on the assist (guardian), and
+the \emph{therapist} doses the perturbations (pusher). The patients are the virtual cohort of
+Workshop~6, whose delayed-PD postural controller is part of the environment, so every patient is a
+different opponent for the care team. The domain changes the payoffs (a mixed-motive
+``clinical'' mode in which the therapist wants near-falls but not falls) and the agents start from
+the W6 networks; \secref{sec:domain}{The Domain Integration and Validation document} gives the details.
+
+\subsection{Evaluation protocol}
+\label{sec:protocol}
+
+All evaluations use game seeds that training never used (9000 and up). The learned agents act
+with their stochastic policies, exactly as their frozen snapshots did in the opponent pools during
+training: a PPO policy is a mixed strategy, and taking its arg-max instead changes it (a balancer
+that dithers between left and right becomes a bang-bang controller). The W3 DQN and the rule-based
+agents act deterministically. Every policy's sampling RNG is reseeded for each pairing, so all
+pairings see the same random numbers.
+Unless stated otherwise each pairing is played for 48 games, and every learned result is
+reported for three training seeds (42, 7, 99) as mean $\pm$ standard deviation over seeds, the
+minimum for a meaningful RL comparison~\cite{henderson2018,agarwal2021}. With 48 games the binomial
+standard error of a fall rate is at most 7 percentage points, so differences smaller than about
+10 points between single pairings are not interpreted. The main metrics are the fall rate
+(the payoff), the mean episode length, the assist share of the steps, the launches per episode,
+and the failure mode (pole angle or cart position).

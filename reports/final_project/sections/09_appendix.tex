@@ -1,0 +1,92 @@
+% ===========================================================================
+\appendices
+% ===========================================================================
+
+\section{Cross-play matrices of the other seeds}
+\label{app:crossplay}
+
+\fig{\textwidth}{fig_crossplay_seeds}{Cross-play survival matrices of seeds 7 and 99 (seed 42 is in
+Fig.~\ref{fig:crossplay}). Rows: team snapshots; columns: pusher snapshots; 48 held-out games per
+cell.}{fig:crossplay-seeds}
+
+Seed 7 (left) is the run in which the teams kept up with the pushers: the final teams survive every
+heuristic pusher and most learned ones, its meta-game value is the highest of the three, and a fresh
+exploiter could not beat its final team. In seed 99 (right) the generation-1 team is the most robust
+snapshot, which is why it carries the whole weight of the Nash mixture (Table~\ref{tab:nash}). In all
+three seeds the first column block (heuristic pushers) is almost uniformly green for the learned teams,
+and the first two rows (generation-0 teams) are red against every learned pusher.
+
+\section{Notation}
+\label{app:notation}
+
+\begin{center}
+\footnotesize
+\begin{tabular}{ll}
+\toprule
+Symbol & Meaning \\
+\midrule
+$x,\dot x,\theta,\dot\theta$ & cart position and velocity, pole angle and angular velocity \\
+$F_c$, $F_p$, $Q_a$ & cart force ($\pm10$~N), push force at the pole's centre of mass, assist torque \\
+$w_k$, $s$, $F_{\max}$ & push shape $k$ of the vocabulary (peak 1), direction, push peak (0.8~N) \\
+$k_p,k_d,q_{\max}$ & assist stiffness, damping and saturation \\
+$c_a$ & assist cost per step (0.3) \\
+$\Phi(s)$ & danger potential of Workshop~3 (shaping) \\
+$R_n,\gamma^{k_n}$ & return and discount of the pusher's $n$-th option (duration $k_n$ steps) \\
+$\hat A_n$, $\lambda$ & generalised advantage estimate, GAE parameter \\
+$T_k$, $P_k$ & team and pusher snapshots of generation $k$ \\
+$A_{ij}$ & survival of team $i$ against pusher $j$ (empirical meta-game) \\
+$v^\star$, $(x^\star,y^\star)$ & value and Nash mixtures of the meta-game \\
+MoS & margin of stability, $1-|\mathrm{XcoM}_n|$ (rehab session) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Reproducibility checklist}
+\label{app:repro}
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\textwidth}{L{5.2cm}X}
+\toprule
+Item & Where \\
+\midrule
+Code of the agents and the environment & \texttt{src/agents/}, \texttt{src/environment/} \\
+Training (game, rehab session) & \texttt{src/train.py}, \texttt{src/train\_rehab.py} \\
+Evaluation & \texttt{src/evaluate.py} (\texttt{--part}), \texttt{src/evaluation/} \\
+Seeds and hyperparameters of every run & \texttt{runs/final/<run>/config.json}; Table~\ref{tab:hyper} \\
+Training logs & \texttt{runs/final/<run>/train\_episodes.csv} (one row per episode), \texttt{runs/final/logs/*.log} \\
+Negative results (DQN pilot, transfer, calibration) & \texttt{runs/final/pilots/} \\
+Checkpoints (all snapshots) & \texttt{checkpoints/final/<variant>\_s<seed>/gen<k>\_<role>.pt}, \texttt{checkpoints/final/rehab/} \\
+Evaluation results & \texttt{runs/final/results/} (CSV / JSON) \\
+Figures and numbers of the reports & \texttt{runs/final/figures/}, \texttt{runs/final/generated/} (\texttt{make\_report\_final.py}) \\
+End-to-end test & \texttt{python scripts/integration\_test.py --w 7} \\
+Step-by-step notebook & \texttt{notebooks/final\_project\_colab.ipynb} \\
+Version & tag \texttt{v1.0-final} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Parameters of the rehab session}
+\label{app:rehab}
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\textwidth}{L{4.6cm}X}
+\toprule
+Parameter & Value \\
+\midrule
+Trial length, control rate & 15~s at 50~Hz, after 1.5~s of quiet-standing calibration \\
+Perturbation budget & 5 per trial; none before 2~s; at least 2.5~s between onsets; wait option 0.1~s \\
+Perturbation vocabulary & 8 GAN shapes (25~Hz, zero mean) $\times$ 2 directions $\times$ intensities 1.0 and 2.0~m/s$^2$ \\
+Therapist actions & 33 (wait + $8\times2\times2$ launches) \\
+Exoskeleton actions & 5 torque levels $\{-1,-0.5,0,0.5,1\}\times50$~N\,m \\
+Monitor assist & W6 tuned damping, $\tau=0.3\,mgh\,v_{\mathrm{COM}}/h$; cost 0.3 per step \\
+Team reward & $+1$ per standing step $-0.1(\tau/\tau_{\max})^2-0.3\,a^g$ \\
+Clinical therapist reward & $+0.1$ per standing step with MoS $<0.3$; $-20$ per fall \\
+Stress therapist reward & $-1$ per standing step (zero-sum) \\
+Fine-tuning & 3 generations $\times$ (therapist phase + team phase) $\times$ 40 trials of 16 training patients \\
+Initialisation & exoskeleton: W6 DQN-5 as logits $Q/0.05$; monitor: final game guardian; therapist: game pusher's hidden layers \\
+Evaluation & 100 test patients $\times$ 4 trials per condition, session seed 9100 (common random numbers) \\
+\bottomrule
+\end{tabularx}
+\end{center}

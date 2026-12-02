@@ -1,0 +1,54 @@
+% Shared preamble of the five final-project documents (Team 5).
+% Local build: figures in runs/final/figures/, numbers in runs/final/generated/ (written by
+%   python src/evaluation/make_report_final.py).
+% Overleaf build (scripts/pack_final.py): figures/ and generated/ next to the .tex files.
+\usepackage{cite}
+% \secref{label}{name}: "Section N" in the combined report, the document name in a standalone one
+\newif\ifcombined
+\combinedfalse
+\newcommand{\secref}[2]{\ifcombined Section~\ref{#1}\else #2\fi}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{placeins}
+\graphicspath{{../../runs/final/figures/}{figures/}}
+\providecommand{\gendir}{../../runs/final/generated/}
+\input{\gendir macros.tex}
+% primitive \input for generated table rows (LaTeX's \input groups its content, which breaks alignments)
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
+\setlength{\emergencystretch}{2em}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+% \fig{width}{file}{caption}{label}
+\newcommand{\fig}[4]{%
+  \begin{figure}[!t]
+    \centering
+    \includegraphics[width=#1]{#2.png}
+    \caption{#3}
+    \label{#4}
+  \end{figure}}
+% \figh: same, placed here if possible
+\newcommand{\figh}[4]{%
+  \begin{figure}[!htb]
+    \centering
+    \includegraphics[width=#1]{#2.png}
+    \caption{#3}
+    \label{#4}
+  \end{figure}}
+\newcommand{\authorsblock}{%
+\author{Miguel~Angel~Torres~Ramirez,~Cristian~David~Romero~Gil,~and~Omar~Esteban~Pe\~na~Sanchez%
+\thanks{Group 5 (Team 5: Multi-Agent Game Playing), Machine Learning, Dept. of Computer Engineering,
+Universidad Distrital Francisco Jos\'e de Caldas, Bogot\'a, Colombia. E-mail: migatorresr@udistrital.edu.co,
+cdromerog@udistrital.edu.co, oepenas@udistrital.edu.co. Code: repository \texttt{Cartpole}, tag \texttt{v1.0-final}.}}}

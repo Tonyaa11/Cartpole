@@ -1,0 +1,68 @@
+% ===========================================================================
+\section{Conclusions}
+\label{sec:conclusions}
+% ===========================================================================
+
+\textbf{Summary.} We turned the cart-pole of Workshops 1--6 into Push-and-Balance, a three-role
+stochastic game in which a balancer and a guardian cooperate against a pusher, and trained the
+three agents with PPO by population self-play. Every component the brief asked for is present and
+measured: self-play reinforcement learning with actor-critics (and a DQN pilot kept as a negative
+result), the W2 LSTM as state evaluator and the W4 $\beta$-VAE as state representation for two of
+the agents, a GAN-generated vocabulary as the adversary's action space, the W1-style rule-based
+agents as generation-0 opponents and baselines, a game-theoretic analysis of the learned
+populations, and a medical application in which the same roles form the care team of a
+balance-training session on the W6 virtual patients.
+
+\textbf{Main findings.}
+\begin{enumerate}
+\item \emph{Learning beats rules on both sides.} The learned teams survive the random, greedy and
+minimax pushers in almost every game, and the learned pushers defeat every rule-based team in every
+game (\secref{sec:baselines}{Experimental Results}).
+\item \emph{Strategies emerge that nobody programmed}: a barrage of back-to-back pushes, the
+specialisation of the adversary on two GAN shapes, a guardian that reacts to pushes about
+\CoordAssistPeakDelay~s after their onset with a switching region that reproduces the
+extrapolated-centre-of-mass criterion, and a balancer that shifts to velocity damping
+(\secref{sec:ma-emergent}{Multi-Agent Analysis}).
+\item \emph{Cooperation creates dependence.} The learned balancer needs its guardian: without
+assistance it falls in \BlLearnedbalancerneverMean\,\% of the baseline games instead of
+\BlLearnedteamMean\,\%. The learned guardian sits on the Pareto front of safety versus assistance
+cost, at about an eighth of the cost of permanent assistance.
+\item \emph{Self-play produced an arms race, not a fixed point.} The side trained last usually wins;
+the equilibria of the empirical meta-games never use a rule-based agent, but the value that the team
+side can guarantee (\NashValueMean\,\% on average) falls in later generations in two of the three
+seeds, and one seed shows a non-transitive best-response cycle. The adversary is the side that gains
+most from self-play.
+\item \emph{Ablations identify what matters.} Self-play and the guardian are essential (without them
+the team falls in \AbNoselfplayTeamLearned\ and \AbNoguardianTeamLearned\,\% of the games against
+learned pushers, against \AbMainTeamLearned\,\%); deep policies matter, above all for the adversary;
+the GAN vocabulary keeps the game winnable; and the frozen W2/W4 perception, an honest negative
+result, did not improve the team over the raw state.
+\item \emph{More adversaries coordinate without communicating.} Two or three independent pushers sharing
+the budget learn to push simultaneously and in the same direction (\ScThreeSameDir\,\% of the overlapping
+pushes with three pushers), which makes three pushers much stronger (\ScThreeOwnFall\,\% falls) than one
+(\secref{sec:ma-scal}{Multi-Agent Analysis}).
+\item \emph{The roles transfer to a rehabilitation session.} On 100 held-out virtual patients the
+learned care team falls in \RhLearnedclinicalsFourTwoXProtocolFalls\,\% of the trials, fewer than
+the risk-gated W6 controller and close to the always-on W6 assist, with almost no assisted time, and the learned therapist multiplies the near-fall
+training stimulus about fifteen times. It does so without personalising the dose, so the added falls
+concentrate in older patients (\RhSubLTOlder\,\%) and patients with neural delay (\RhSubLTDelay\,\%):
+the system extends the clinician's options but must stay under human control and subgroup-specific
+limits (\secref{sec:domain}{Domain Integration}).
+\end{enumerate}
+
+\textbf{Lessons.} Three engineering lessons are worth more than any single number. First, the
+evaluation must use the policies that were trained: arg-max snapshots of PPO policies are different
+agents, and they turned informative cross-play matrices into nearly binary ones. Second, rule-based
+baselines need care to be fair: our minimax pusher was useless until we added budget pacing.
+Third, reusing the earlier workshops paid off where the transferred model matched the new task (the
+W6 networks in the rehab session, the GAN vocabulary) and not where the data distribution changed: the
+frozen W2/W4 encoders, trained without pushes, gave no gain over the raw state, and the W3 DQN, which
+balances with large oscillations, slowed the start of training.
+
+\textbf{Limitations and future work.} The game is small and simulated; the populations have six
+generations and three seeds; the agents learn independently, without centralised critics or
+explicit communication; and the medical validation is \emph{in silico}. Natural next steps are a
+centralised critic for the team (MAPPO~\cite{yu2022mappo}) to test whether the co-adaptation can be
+made less brittle, a PSRO-style meta-solver to choose opponents by their Nash weights instead of
+recency, a cart term in the guardian's action to address the dominant failure mode, fine-tuning the W2/W4
+encoders together with the agents, patient attributes in the therapist's input, and, for the clinic, a study with recorded patient data before any human trial.

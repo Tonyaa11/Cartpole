@@ -1,0 +1,333 @@
+% ===========================================================================
+\section{Multi-Agent Dynamics}
+\label{sec:multiagent}
+% ===========================================================================
+
+The experiments of \secref{sec:experiments}{the Experimental Results document} measure \emph{how
+well} each agent plays. This section asks \emph{what kind} of multi-agent system came out of
+self-play: which behaviours emerged without being programmed, where the populations sit
+game-theoretically, how the system scales with more adversaries, and how robust and general the
+learned strategies are.
+
+\subsection{Analysis tools}
+\label{sec:ma-tools}
+
+\textbf{Empirical meta-game.} After training, each run has a population of team snapshots and of
+pusher snapshots,
+\begin{equation*}
+\mathcal{T}=\{\text{W3 DQN},\ \text{PD+XcoM},\ T_1,\dots,T_6\},\qquad
+\mathcal{P}=\{\text{random},\ \text{greedy},\ \text{minimax},\ P_1,\dots,P_6\}.
+\end{equation*}
+Playing every pair
+for 48 held-out games gives a matrix $A\in[0,1]^{8\times9}$ whose entry $A_{ij}$ is the survival
+rate of team $i$ against pusher $j$. Because survival is constant-sum, $A$ defines a two-player
+zero-sum matrix game, an \emph{empirical game} in the sense of Wellman~\cite{wellman2006}, the
+meta-game that PSRO solves at every iteration~\cite{lanctot2017psro}.
+
+\textbf{Nash equilibrium and value.} By the minimax theorem~\cite{vonneumann1928}, the meta-game
+has a value
+\begin{equation*}
+v^\star=\max_{x\in\Delta}\min_{y\in\Delta}x^\top Ay=\min_{y\in\Delta}\max_{x\in\Delta} x^\top Ay,
+\end{equation*}
+attained by Nash mixtures $(x^\star,y^\star)$~\cite{nash1951}. We solve the two linear programs with the HiGHS solver of SciPy
+(\texttt{linprog}). The mixture $x^\star$ tells which team snapshots an equilibrium
+population would field, and $v^\star$ is the survival rate that the team side can guarantee against
+any mixture of the pusher population.
+
+\textbf{Exploitability.} The within-population exploitability of a team snapshot $i$ is
+$v^\star-\min_jA_{ij}$, how much worse than the value it does against its best responder in the
+pusher population; for a pusher $j$ it is $\max_iA_{ij}-v^\star$. Zero means that the snapshot is
+itself an equilibrium strategy of the meta-game. Because a population can only test what it
+contains, we also train \emph{exploiters}: fresh PPO pushers trained for 400k steps against one
+frozen team, an outside estimate of how far the team is from a true best-response-proof strategy
+(the method used by AlphaStar's league~\cite{vinyals2019} and by the adversarial-policy
+literature~\cite{gleave2020,wang2023go}).
+
+\textbf{Cycles and transitivity.} Starting from the last team, we alternate pure best responses
+inside the matrix (the pusher that minimises the team's survival, then the team that maximises it
+against that pusher) until a pair repeats; a long cycle signals non-transitive
+structure~\cite{balduzzi2019,czarnecki2020}. We also follow the value of the meta-game restricted to
+the snapshots available after each generation; if training only cycled, this value would not grow.
+
+\textbf{Pareto efficiency.} Inside the team the interests are aligned on survival but the assist
+has a cost, and in the rehab session the therapist and the team disagree on how close to the limit
+the patient should go. For these trade-offs we report Pareto fronts: a policy (or pair of policies)
+is Pareto-efficient if no other one is better on one criterion without being worse on the other.
+
+
+\subsection{Emergent properties}
+\label{sec:ma-emergent}
+
+Nothing in the rewards mentions timing, shapes, roles or reaction delays, yet the experiments of
+\secref{sec:strategy}{the Experimental Results document} found four behaviours that emerged from the
+interaction alone.
+
+\textbf{(E1) Barrage.} The pushers converge on firing their budget back to back early in the game
+(\PushEarlyLast\,\% of the launches in the first 2~s, median gap \PushGapMedianLast~s). A single push
+is survivable for a learned team; a chain of pushes, each starting before the team has recovered,
+is not. This is an adversarial strategy over \emph{sequences} of options, not over single actions,
+and it is the main reason why the semi-Markov formulation of the pusher matters.
+
+\textbf{(E2) Specialisation of the adversary.} The pushers concentrate on two of the eight GAN shapes
+(\PushTopTwoShareLast\,\% of the launches by generation~6), and these are not the shapes a
+hand-written greedy rule would choose. The GAN supplied the options; self-play selected among them.
+
+\textbf{(E3) Division of labour in the team.} The guardian learns a reactive, state-dependent
+intervention (assist peak \CoordAssistPeakDelay~s after a push onset, assist in
+\CoordAssistHighRisk\,\% of the high-risk steps and \CoordAssistLowRisk\,\% of the others) whose
+switching region reproduces the extrapolated-centre-of-mass criterion of clinical biomechanics. The
+balancer, in turn, shifts from a PD-like law to a velocity-damping law. Neither agent was told about
+the other: they share a reward and adapt to each other's presence.
+
+\textbf{(E4) Co-adaptation and dependence.} The learned balancer is not a stand-alone controller: with
+a guardian that never assists it falls in \BlLearnedbalancerneverMean\,\% of the baseline games,
+against \BlLearnedteamMean\,\% with its own guardian. Cooperative learners shape each other's
+competences, a known feature of independent learners in cooperative games~\cite{matignon2012} and a
+practical warning for deployment: the agents must be validated, certified and updated \emph{as a
+team}.
+
+\subsection{Game-theoretic analysis}
+\label{sec:ma-nash}
+
+\fig{\textwidth}{fig_nash}{Empirical meta-game of each seed. Left and centre: Nash mixtures over the
+team and pusher populations. Right: value of the meta-game restricted to the snapshots that exist
+after generation $k$ (team survival that the team side can guarantee).}{fig:nash}
+
+\begin{table}[!t]
+\centering
+\caption{Nash equilibria of the empirical meta-games (survival payoff). Support: snapshots with
+probability above 0.02. Exploitability of the final team and of the final pusher within the
+population (percentage points).}
+\label{tab:nash}
+\footnotesize
+\begin{tabularx}{\textwidth}{cc>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xcc}
+\toprule
+Seed & Value (\%) & Team support & Pusher support & Expl.\ final team & Expl.\ final pusher \\
+\midrule
+\tabinput{\gendir tab_nash.tex}
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Equilibria.} Table~\ref{tab:nash} and Fig.~\ref{fig:nash} give the Nash equilibria of the
+three meta-games. The value, the survival rate that a team population can guarantee whatever mixture
+of pushers it meets, is \NashValueFourTwo, \NashValueSeven\ and \NashValueNineNine\,\% for seeds 42,
+7 and 99 (mean \NashValueMean\,\%). The equilibrium never uses a rule-based agent: the pusher
+mixtures put \NashPusherHeur\,\% weight on the random, greedy and minimax pushers, and the team
+mixtures put no weight on the generation-0 teams. On average \NashTeamLastTwo\,\% of the team
+weight and \NashPusherLastTwo\,\% of the pusher weight fall on the last two generations, so the
+populations did move towards the equilibrium, but not monotonically: in seed 99 the equilibrium team
+is T1, and in seed 7 the equilibrium mixes three team generations.
+
+\textbf{Growth of the value.} The right panel of Fig.~\ref{fig:nash} recomputes the value with the
+snapshots available after each generation. With only generation~0 the value is 0 (the gen-0 pushers
+beat the gen-0 teams); after one generation of learning it jumps to \ValueGenOneSeven,
+\ValueGenOneFourTwo\ and \ValueGenOneNineNine\,\% (seeds 7, 42, 99), because the first learned
+team already survives the first learned pusher and the heuristics. Later generations mostly
+\emph{lower} it: new pushers keep finding weaknesses that no existing team covers. In seed 42 the
+value falls to \NashValueFourTwo\,\% after generation~6, in seed 99 to \NashValueNineNine\,\%, and
+only in seed 7 do the teams keep up (\NashValueSeven\,\%). The pusher side gains more from self-play
+than the team side, which agrees with the exploitability results below: a budget of six well-chosen
+pushes is a strong weapon, and each team generation only patches the weaknesses that the pool has
+already exposed. Skill still grows in the transitive sense (the heuristics are dominated after one
+generation and never re-enter the equilibrium), but each level has its own counter-strategies, the
+``spinning top'' picture of Czarnecki \emph{et al.}~\cite{czarnecki2020}.
+
+\textbf{Best-response dynamics.} Following pure best responses inside each matrix from the final
+team, seeds 42 and 99 reach a fixed point at once, i.e.\ a \emph{pure} equilibrium of the
+meta-game: \BRCycleFourTwo\ and \BRCycleNineNine. Seed 7 enters a two-step cycle,
+\BRCycleSeven: the final team's worst pusher is P2, the best team against P2 is T5, whose worst
+pusher is P5, which T6 beats. This non-transitive loop is why the seed-7 equilibrium is mixed.
+
+\textbf{Exploitability.} Within the populations the final team of seed~7 is almost unexploitable
+(\ExploitFinalTeamSeven\ points below the value against its worst responder), while the final teams of
+seeds 42 and 99 are exploitable by \ExploitFinalTeamFourTwo\ and \ExploitFinalTeamNineNine\ points:
+some pusher in the pool beats them more often than the equilibrium allows. The final pushers are
+close to equilibrium in all seeds (\ExploitFinalPusherFourTwo, \ExploitFinalPusherSeven\ and
+\ExploitFinalPusherNineNine\ points). In other words, the adversaries are the more ``finished''
+strategies; the teams are the side that keeps being surprised. Exploiters trained from scratch,
+outside the population, test this further in Section~\ref{sec:ma-robust}.
+
+\subsection{Pareto efficiency inside the team}
+\label{sec:ma-pareto}
+
+\fig{0.62\textwidth}{fig_pareto}{Safety--cost trade-off of the teams: mean survival against the
+baseline pushers (random, greedy, minimax and the learned pushers of the three seeds) versus the share
+of assisted steps. Outlined points are Pareto-efficient; the dashed line is the Pareto front.}{fig:pareto}
+
+Survival is shared by the balancer and the guardian, but the assist cost is a second objective. In
+Fig.~\ref{fig:pareto} every team of the baseline study is placed by its survival and its assist
+share. The front has \ParetoCount\ points, and all three learned teams are on it
+(\ParetoLearnedOn\ of the \ParetoCount); the rest of the front consists of the PD balancer without
+assistance (cheapest but weak) and of the learned balancer of seed~7 with a rule-based guardian that
+assists 30--100\,\% of the time (marginally safer, much more expensive). The learned guardian thus
+finds an efficient operating point: it gives up a few points of survival with respect to permanent
+assistance and saves most of the cost. Note that the guardian was never told where to stop; the point
+on the front is set by the price of assistance (0.3 per step) in the shared reward, which is how a
+clinical team would choose it too.
+
+
+\subsection{Scalability: more adversaries}
+\label{sec:ma-scal}
+
+The variants \texttt{pushers2} and \texttt{pushers3} replace the single pusher by two or three
+independent PPO pushers that share the same budget of six launches (split equally between them) and see
+the same observations plus their own remaining budget. Nothing else changes; in particular, the pushers
+do not communicate. Table~\ref{tab:scal} and Fig.~\ref{fig:scal} report, for each final population, the
+fall rate of the team against its own co-trained pushers, the fall rate that the $N$-pusher team of
+adversaries causes on the final \emph{main} teams (trained against one pusher), and how the pushers
+coordinate.
+
+\begin{table}[!t]
+\centering
+\caption{Scalability with the number of pushers (final agents, 48 held-out games per pairing; mean
+$\pm$ std over seeds). Overlap: share of launches that overlap a push of another pusher; same direction:
+share of those overlaps in the same direction. Wall time per 1{,}000 training steps (indicative: other
+runs shared the CPU).}
+\label{tab:scal}
+\footnotesize
+\begin{tabular}{cccccccc}
+\toprule
+Pushers & Seeds & Falls vs own team & Falls vs main teams & Launches & Overlap (\%) & Same dir.\ (\%) & ms / 1k steps \\
+\midrule
+\tabinput{\gendir tab_scalability.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{\textwidth}{fig_scalability}{Scalability. Left: fall rate against the co-trained team and against
+the main (single-pusher) teams. Centre: share of launches overlapping another pusher's push, and of
+those in the same direction. Right: training wall time per 1{,}000 environment steps.}{fig:scal}
+
+\textbf{Emergent synchronisation.} Independent pushers that share a budget learn to push
+\emph{together}: with two pushers \ScTwoOverlap\,\% of the launches overlap a push of the other one, and
+\ScTwoSameDir\,\% of these overlaps are in the same direction; with three pushers \ScThreeOverlap\,\% and
+\ScThreeSameDir\,\%. Pushes add up physically, so synchronised pushers produce a stronger push than any
+single pusher is allowed, an implicit form of coordination that needs no communication: each pusher
+learned that launching when the others launch pays off. It is the multi-agent version of the barrage.
+
+\textbf{Effect on the game.} Two pushers are about as strong as one (\ScTwoOwnFall\ against
+\ScOneOwnFall\,\% falls against their own teams); three synchronised pushers are much stronger
+(\ScThreeOwnFall\,\%), and the teams trained against them do not catch up within six generations. Against
+the main teams, trained only against single pushers, the three-pusher adversaries cause
+\ScThreeVsMainFall\,\% falls: a strategy space that the single-pusher self-play never explored. The
+computational cost per environment step grows only slightly with $N$ (one more small network per seat;
+the wall times in Table~\ref{tab:scal} are noisy because several runs shared the two cores), but the
+sample complexity grows: more independent learners make each other's environment less stationary, and
+the team faces a larger joint action space of the adversaries. Scaling to many agents would need
+parameter sharing among the pushers or a centralised critic~\cite{lowe2017,yu2022mappo}.
+
+
+\subsection{Robustness}
+\label{sec:ma-robust}
+
+\textbf{Exploiters.}
+A population can only expose the weaknesses that its own members found. To look
+outside it, a fresh PPO pusher (random initial weights, same network and budget) was trained for 400k
+steps against each frozen final team, and then played 96 held-out games against it
+(Table~\ref{tab:exploit}, Fig.~\ref{fig:exploit}). The final team of seed~7 resisted completely
+(\ExFinalteamsSeven\,\% falls), in line with its near-zero exploitability inside the population. The
+final teams of seeds 99 and 42 were exploited in \ExFinalteamsNineNine\ and \ExFinalteamsFourTwo\,\%
+of the games, much more than their in-population exploitability suggested; strikingly, the same
+budget of exploiter training against the \emph{generation-1} team of seed 42 only reached
+\ExTeamgOnesFourTwo\,\%. Later generations are not uniformly more robust: they specialise against
+the pushers they have met and can open new weaknesses, the classical motivation for exploiter agents
+in league training~\cite{vinyals2019} and the reason why adversarial policies find holes in strong
+self-play agents~\cite{gleave2020,wang2023go}. The heuristic team is beaten in every game
+(\ExPDXcoMrule\,\%).
+
+\begin{table}[!t]
+\centering
+\caption{Exploiters: fresh PPO pushers trained for 400k steps against one frozen team, evaluated on 96
+held-out games. Fall rate, mean episode length, launches per game and assist share.}
+\label{tab:exploit}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Exploited team & Falls (\%) & Length (s) & Launches & Assist (\%) \\
+\midrule
+\tabinput{\gendir tab_exploiters.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{0.62\textwidth}{fig_exploiters}{Training curves of the exploiters (fall rate of their training
+games, 64-episode moving average).}{fig:exploit}
+
+
+\textbf{Distribution shifts.} Table~\ref{tab:robust} and Fig.~\ref{fig:robust} replay the final teams
+under changes of the physics, of the actuators, of the sensors and of the pushes, none of which was
+seen in training, against no pusher, the minimax pusher and the final learned pusher of the same
+run. Without pushes the learned teams never fall under any shift: balancing itself is robust. Against
+the minimax pusher they degrade gracefully, up to \RbLMinimaxPoleOneFiveXlonger\,\% falls with a
+pole 1.5 times longer, the largest shift. Against their own learned pusher the shifts matter much
+more (from \RbLLearnedpusherNominal\,\% nominal to \RbLLearnedpusherPoleOneFiveXlonger\,\% with the
+longer pole, \RbLLearnedpusherPoleTwoXheavier\,\% with a heavier pole and
+\RbLLearnedpusherPushesOneTwoFiveXstronger\,\% with 25\,\% stronger pushes): the team was trained at
+the edge of what it can survive against that opponent, so a small loss of control authority tips the
+balance. Four times more sensor noise costs nothing (\RbLLearnedpusherSensornoiseFourX\,\%), which
+we attribute to the 16-step perception window that the guardian and the pusher read. The heuristic
+team's results are erratic under shifts (it never survives the learned pusher; against the minimax
+pusher it sometimes does better under a shift than in the nominal game), because both heuristics
+rely on the nominal model: the minimax pusher's look-ahead becomes wrong, and the PD team's
+cart-limit failures depend on the exact dynamics.
+
+\begin{table}[!t]
+\centering
+\caption{Fall rate (\%) under distribution shifts. Learned: mean over the final teams of the three
+seeds (against the learned pusher of the same seed). The W5 attacker spoofs the readings of all
+agents from step 100 on.}
+\label{tab:robust}
+\footnotesize
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{Learned team} & \multicolumn{3}{c}{PD + XcoM rule} \\
+Condition & no pusher & minimax & learned & no pusher & minimax & learned \\
+\midrule
+\tabinput{\gendir tab_robustness.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{0.8\textwidth}{fig_robustness}{Fall rate under distribution shifts (the data of
+Table~\ref{tab:robust}).}{fig:robust}
+
+\textbf{An adversary of another kind.} The W5 sensor-spoofing GAN attacker was trained in Workshop~5
+to make the W3 DQN fail by perturbing its readings. It is an unseen \emph{type} of adversary for the
+team, which was trained only against pushes. With it active and no pusher the learned teams do not
+fall (\RbLNopusherWFivesensorattacker\,\%), and combined with the minimax pusher they fall in
+\RbLMinimaxWFivesensorattacker\,\% of the games. The window-based perception, which averages over 16
+readings, and a balancer trained to survive physical kicks make the team insensitive to the small
+reading perturbations that broke the single-agent W3 controller.
+
+\subsection{Generalisation}
+\label{sec:ma-general}
+
+\fig{\textwidth}{fig_generalization}{Fall rate of the final teams with push vocabularies never seen in
+training: new samples of the same GAN, the hand-written library the GAN was trained on, and rectangular
+pulses. The learned pusher plays with the unfamiliar shapes using the policy it learned for the
+training vocabulary.}{fig:general}
+
+\textbf{New push shapes.} Figure~\ref{fig:general} replaces the training vocabulary at test time.
+With eight \emph{new} samples of the same GAN (latent codes never used) the learned teams still beat
+the heuristic pushers (at most \GeLGanUnseRandom\,\% falls) and fall in \GeLGanUnseLearnedpusher\,\%
+of the games against the learned pusher, against \GeLGanTraiLearnedpusher\,\% with the training
+shapes: the team generalises to new shapes from the same distribution, and so does the pusher, whose
+barrage remains effective. With the library shapes (the real perturbations the GAN imitated) the
+picture changes: the learned pusher becomes almost harmless (\GeLLibraryRealLearnedpusher\,\%), because
+its policy chooses actions by index and the indices now mean different shapes, while the team still
+handles the heuristic pushers (\GeLLibraryRealRandom--\GeLLibraryRealGreedy\,\%). With rectangular
+pulses every team falls in almost every game, the learned team included (\GeLPulsePrimRandom\,\% even
+against random pushes). This is not a generalisation failure of the team but a property of the
+vocabulary: one-sided pulses carry a net impulse of up to 0.64~peak$\cdot$s, against at most 0.11 for the
+bidirectional GAN shapes, and the \texttt{nogan} ablation shows that even a team \emph{trained}
+against pulses cannot survive them (\secref{sec:ablations}{Experimental Results document}). The GAN vocabulary is what makes the game
+both realistic and winnable at this force level.
+
+\textbf{Opponents from other runs.} Each learned team was also played against the final learned
+pushers of the other two training seeds (in the baseline study). The fall rate against pushers of the
+same run is \CrossSeedSame\,\% and against pushers of other runs \CrossSeedOther\,\%: the teams did not
+overfit the idiosyncrasies of their own adversary, although the worst cross-seed pairing reaches
+\CrossSeedWorst\,\%. Together with the exploiter results, this says that the teams are robust to
+\emph{populations} of opponents like the ones they trained with, but that a dedicated new adversary
+can still find a weakness.

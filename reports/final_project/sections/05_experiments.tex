@@ -1,0 +1,429 @@
+% ===========================================================================
+\section{Experiments}
+\label{sec:experiments}
+% ===========================================================================
+
+\subsection{Setup}
+\label{sec:exp-setup}
+
+\textbf{Runs.} The main system was trained with three seeds (42, 7, 99). Every ablation of
+Table~\ref{tab:variants} and the two scalability variants were trained with two seeds (42, 7); the
+rehab session has two clinical runs and one stress run. All runs use the hyperparameters of
+\secref{sec:agents}{the System Design document} (6 generations, 2.4M environment steps per run).
+
+\begin{table}[!h]
+\centering
+\caption{Training variants. Each ablation removes one ingredient required by the brief.}
+\label{tab:variants}
+\footnotesize
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+Variant & What changes with respect to the full system \\
+\midrule
+\texttt{main} & full system: GAN push vocabulary, W2/W4 perception, guardian, population self-play, balancer from scratch \\
+\texttt{nogan} & \textbf{no GAN}: the pushers use rectangular pulses instead of the GAN vocabulary \\
+\texttt{noperc} & \textbf{no deep perception}: guardian and pusher see the raw reading instead of the W2 hidden state, W2 risk and W4 latent \\
+\texttt{linear} & \textbf{no deep policy}: guardian and pusher actors are linear (no hidden layer) \\
+\texttt{noselfplay} & \textbf{no self-play}: every phase trains against the generation-0 opponents only (W3 DQN and heuristic team; random, greedy and minimax pushers) \\
+\texttt{noguardian} & \textbf{no cooperation}: the guardian never assists (two-agent game) \\
+\texttt{w3init} & \textbf{transfer}: the balancer's actor starts from the W3 DQN (Boltzmann policy) instead of random weights \\
+\texttt{pushers2}, \texttt{pushers3} & 2 or 3 pusher agents share the budget of 6 pushes (scalability) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Evaluation.} All numbers below come from games on held-out seeds, with the learned agents
+sampling from their policies
+(\secref{sec:protocol}{see the System Design document}), 48 games per pairing unless stated
+otherwise, and are reported as mean $\pm$ standard deviation over training seeds. A ``fall'' is a
+failure of the CartPole criteria (pole beyond $12^\circ$ or cart beyond 2.4~m) before 10~s.
+
+
+\subsection{Learning curves}
+\label{sec:curves}
+
+\fig{\textwidth}{fig_learning_curves}{Training of the main system (three seeds). Fall rate, assist
+share and launches per episode in the second half of each phase. Solid: pusher phase (the pusher
+learns against the team pool); dashed: team phase (balancer and guardian learn against the pusher
+pool).}{fig:curves}
+
+\fig{\textwidth}{fig_learning_within}{Learning inside each phase (seed 42): fall rate of the
+training games, moving average over 64 episodes. The first 16k steps of each phase are not drawn:
+before every game slot has finished one full episode only falls can have ended, which biases the
+average upwards.}{fig:within}
+
+Figure~\ref{fig:curves} summarises the six generations of the three main runs (PPO
+learners~\cite{schulman2017ppo,schulman2016gae}, population self-play~\cite{heinrich2015,lanctot2017psro}). In generation~1 the
+pusher meets only the two generation-0 teams and wins almost every game: the W3 DQN falls to any
+push, and the heuristic team falls in most games. The first team phase is the hardest learning
+problem of the whole run, because the balancer starts from random weights and must learn to balance
+while being pushed; Fig.~\ref{fig:within} shows that it succeeds within about 100k steps. From
+generation~2 on, both curves settle into a contest. In the team phases the team falls in 5--20\,\%
+of its training games (second half of generation~6: \TrMainFourTwoTeamFall, \TrMainSevenTeamFall\ and
+\TrMainNineNineTeamFall\,\% for seeds 42, 7 and 99), while in the pusher phases the pusher still
+makes 30--50\,\% of its games fall (\TrMainFourTwoPusherFall, \TrMainSevenPusherFall\ and
+\TrMainNineNinePusherFall\,\%); part of that is the generation-0 teams, which stay in the pool. The
+pusher's launches per episode rise from about 3.6 to above 5 of the 6 allowed: it learns to use its
+whole budget. The assist share drops from 30--40\,\% in generation~1 (when assisting is the
+guardian's only defence against a balancer that cannot yet balance) to 15--19\,\%, as the balancer
+improves and the guardian learns that assisting costs reward.
+
+\begin{table}[!t]
+\centering
+\caption{Training runs: seeds, episodes per run, wall time, and fall rate in the second half of the
+last generation's team and pusher phases (mean $\pm$ std over seeds). Wall times are indicative: up to
+four runs shared two CPU cores.}
+\label{tab:training}
+\footnotesize
+\begin{tabular}{lccccc}
+\toprule
+Variant & Seeds & Episodes & Minutes & Team-phase falls (\%) & Pusher-phase falls (\%) \\
+\midrule
+\tabinput{\gendir tab_training.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:training} summarises every training run. The number of episodes per run is a first
+diagnostic: a run of 2.4M steps has about 7{,}500 episodes when most games last the full 10~s and many
+more when they end early (47{,}000 without the GAN, where almost every game is a fall).
+
+No curve converges to a fixed point, and none should: each phase trains one side against a pool
+that the other side has just changed. Self-play is better judged by the cross-play of all the
+snapshots, which removes the non-stationarity by freezing everyone.
+
+\subsection{Inter-agent dynamics: cross-play and the arms race}
+\label{sec:crossplay}
+
+\fig{\textwidth}{fig_crossplay}{Cross-play survival matrices: each cell is the survival rate of the
+row team against the column pusher over 48 held-out games. Left: seed 42; right: mean over the
+three seeds. T$k$ / P$k$: team / pusher snapshot of generation $k$.}{fig:crossplay}
+
+Figure~\ref{fig:crossplay} shows every team snapshot against every pusher snapshot. Three facts
+stand out.
+
+\textbf{Learning beats every rule-based agent.} The generation-0 teams fall in \GenZeroVsAll\,\% of
+the games against the learned pushers, and the heuristic team (PD + XcoM rule) falls in
+\HeurTeamVsLearned\,\% of them; even against the three heuristic pushers it falls in
+\HeurTeamVsHeur\,\% of the games. Every learned team survives the random, greedy and minimax
+pushers in almost every game.
+
+\textbf{An arms race.} The learned teams and pushers keep improving against each other
+(Fig.~\ref{fig:armsrace}, left). Averaged over seeds, a team survives \ArmsTeamAfter\,\% of the games
+against pushers that are older than or as old as itself (it was trained against them) but only
+\ArmsPusherAfter\,\% against newer pushers (they were trained against it). The diagonal of the
+matrix compares team $g$ with pusher $g$, the opponent it was just trained against
+(\ArmsSameGen\,\% survival), and the first super-diagonal compares team $g-1$ with pusher $g$, the
+pusher's own target (\ArmsPrevTeam\,\%). Each new snapshot is a best response to the pool it was
+trained against, and this is what Fig.~\ref{fig:armsrace} (right) shows generation by generation:
+the side trained last usually wins the head-to-head, the signature of competitive self-play also seen
+in physical and team games~\cite{bansal2018,baker2020} and in adversarial training of
+controllers~\cite{pinto2017}.
+
+\fig{\textwidth}{fig_armsrace}{The arms race. Left: survival of learned team $T_i$ against learned
+pusher $P_j$ (mean over seeds); the last pushers are the strongest columns. Right: team $g$
+(trained after pusher $g$) against pusher $g$, and team $g-1$ (pusher $g$'s target) against pusher
+$g$.}{fig:armsrace}
+
+\textbf{Progress is not monotone.} The latest team is not always the best one. Over the three
+seeds, the final team survives \FinalTeamMean\,\% of all its cross-play games but only
+\FinalTeamWorst\,\% against its worst opponent, and the final team and pusher of the same run
+make \FinalVsFinal\,\% of their games fall. In seed 42 the strongest pushers (P5, P6) beat teams of
+every generation; in seed 99 the team of generation~1 is more robust than those of generations 3 and
+4. This is the non-transitive structure expected from self-play~\cite{balduzzi2019}; the
+game-theoretic analysis of \secref{sec:ma-nash}{the Multi-Agent Analysis document} quantifies it.
+
+\subsection{Strategy evolution}
+\label{sec:strategy}
+
+To see \emph{how} the agents play, every pusher snapshot was replayed against the team of its own
+generation (``contemporary'') and against the fixed heuristic team (``reference''), and every team
+snapshot against the minimax pusher, for 64 games each, recording each launch and a random 5\,\% of
+the steps.
+
+\fig{\textwidth}{fig_strategy_pusher}{Evolution of the learned pushers (mean and range over seeds).
+From left to right: mean launch time; share of pushes in the direction of the pole's motion; share of
+launches made while the guardian assists; and shape usage (fraction of launches per shape against
+the contemporary team).}{fig:strat-pusher}
+
+\textbf{The pusher learns a barrage.} The most visible emergent strategy is timing
+(Fig.~\ref{fig:strat-pusher}). Against learned teams, \PushEarlyLast\,\% of the last generation's
+launches happen in the first 2~s, with a median interval of \PushGapMedianLast~s between consecutive
+launches, exactly the length of a push: the pusher fires its budget back to back, so that each push
+starts before the team has recovered from the previous one. Against the heuristic team it becomes
+even more aggressive across generations (mean launch time from \PushTimeRefFirst\ to
+\PushTimeRefLast~s): that team cannot recover from the first pushes at all. The pusher does
+\emph{not} learn the greedy rule of pushing along the pole's motion (only \PushAlongLast\,\% of the
+pushes are), which suggests that the sequence of pushes, rather than the phase of each one, is what
+matters.
+
+\fig{\textwidth}{fig_episode}{One game of the final learned pusher of seed 42 against the final learned team
+of the same run (left) and against the heuristic team (right). The pusher fires its six pushes back to
+back in the first 3--4~s (orange); the learned guardian switches the assist on (green) after the
+pushes, when the W2 risk rises. The learned team holds the pole but is pushed across the track and
+falls at the cart limit after \ExampleLenLearned~s; the heuristic team leaves the track after
+\ExampleLenHeur~s. Seed 42 is the run with the strongest final pusher.}{fig:episode}
+
+Figure~\ref{fig:episode} shows the barrage in one game, against the learned team and against the
+heuristic team.
+
+\textbf{The pusher specialises in shapes.} In generation~1 the two most used shapes account for
+\PushTopTwoShareFirst\,\% of the launches; in generation~6 for \PushTopTwoShareLast\,\%, shape
+\PushTopShapeLast\ alone for \PushTopShareLast\,\%. Shapes 5 and 6 are two of the longest GAN
+waveforms (0.56 and 0.60~s, with two reversals of sign), and shape 6 carries the largest net impulse
+of the vocabulary; shape 4, which has the largest absolute impulse and is the greedy rule's choice,
+is rarely used. The pusher selects shapes by their effect in the closed loop, not by their size.
+
+\textbf{The pusher learns to ignore the assist.} The share of launches made while the guardian
+assists grows from \PushAssistFirst\ to \PushAssistLast\,\% against learned teams (against the
+heuristic team, \PushAssistRefLast\,\%). Because the barrage chains pushes, many launches fall in the
+assist window triggered by the previous push; the pusher does not wait for the assist to switch off.
+
+\fig{\textwidth}{fig_policy_maps}{Policies of the learned team on a grid of pole angle and angular
+velocity (seed 42, cart centred at rest). Top: probability that the balancer pushes the cart right.
+Bottom: probability that the guardian assists; the red line is the 0.5 contour of the W2 fall risk.}{fig:maps}
+
+\textbf{The team changes its control law.} Figure~\ref{fig:maps} shows the team's policies on the
+$(\theta,\dot\theta)$ plane. The generation-1 balancer has a switching line close to the PD rule
+$\theta+c\,\dot\theta=0$; by generation~6 the line has rotated towards $\dot\theta=0$ for small angles:
+the balancer reacts mainly to the \emph{velocity} of the pole, a damping strategy that suits pushes
+which arrive as velocity kicks. The guardian, from the first generation, assists outside a diagonal
+band in which $\theta$ and $\dot\theta$ have opposite signs (the pole is already returning). This is
+the extrapolated-centre-of-mass rule of Hof~\cite{hof2005}, which we gave to the heuristic guardian,
+\emph{learned} from the W2/W4 features; its boundary follows the W2 risk contour, but the guardian
+assists earlier than the 0.5 risk level on one side.
+
+\subsection{Emergent coordination inside the team}
+\label{sec:coord}
+
+\fig{\textwidth}{fig_coordination}{Team behaviour around a push (event-triggered averages over all
+generations and seeds; shaded: the 0.64~s of the push). Left: probability that the guardian
+assists; centre: probability that the balancer's cart force points in the push direction; right:
+mean absolute pole angle.}{fig:coord}
+
+Figure~\ref{fig:coord} aligns the team's behaviour on the onset of each push. The learned guardian
+raises its assist probability from a baseline of \CoordAssistBase\,\% to a peak of
+\CoordAssistPeak\,\% \CoordAssistPeakDelay~s after the onset, just before the pole reaches its
+largest deviation (\CoordThetaPeak$^\circ$ at \CoordThetaPeakDelay~s), and releases it during the
+second half of the push. It assists in \CoordAssistHighRisk\,\% of the steps in which the W2 risk
+exceeds 0.5 and in \CoordAssistLowRisk\,\% of the others. Neither the reaction nor the release was
+programmed: the guardian sees no push signal, only the W2/W4 summaries of the readings, and its reward
+only counts survival and the assist cost. The balancer and the guardian therefore split the work: the
+balancer handles the ordinary dynamics and the guardian adds stiffness exactly when a push threatens
+the pole. The heuristic team's XcoM guardian reacts later and less (orange), and its pole deviates
+less at first but falls more often afterwards, mostly at the cart limit
+(Section~\ref{sec:failures}).
+
+\subsection{Comparison with the rule-based baselines}
+\label{sec:baselines}
+
+Table~\ref{tab:baselines} plays every team against the three heuristic pushers and the final learned
+pushers of the three seeds, and Fig.~\ref{fig:baselines} shows the same numbers. To isolate the
+roles, the final learned balancer is also paired with rule-based guardians.
+
+\begin{table}[!t]
+\centering
+\caption{Fall rate (\%) of each team against each pusher (48 held-out games per pairing; learned
+agents: mean $\pm$ std over the three seeds). Last two columns: mean over the four pusher types and
+assist share of the steps.}
+\label{tab:baselines}
+\footnotesize
+\begin{tabular}{lcccccc}
+\toprule
+Team & Random & Greedy & Minimax & Learned pushers & Mean & Assist \\
+\midrule
+\tabinput{\gendir tab_baselines.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{\textwidth}{fig_baselines}{Fall rate of every team against the rule-based pushers and the learned
+pushers (the data of Table~\ref{tab:baselines}).}{fig:baselines}
+
+\textbf{Team side.} The learned team falls in \BlLearnedteamRandom, \BlLearnedteamGreedy\ and
+\BlLearnedteamMinimax\,\% of the games against the random, greedy and minimax pushers. The best
+rule-based team is the plain PD balancer without assistance (\BlPDneverassistRandom,
+\BlPDneverassistGreedy\ and \BlPDneverassistMinimax\,\%); every rule-based way of adding assistance
+makes it \emph{worse}: PD + XcoM rule falls in \BlPDXcoMruleMean\,\% of the games on average, the
+minimax balancer with the same guardian in \BlMinimaxXcoMruleMean\,\%, and always assisting in
+\BlPDalwaysassistMean\,\%. The assist stiffens the pole, the PD rule then leans the cart further, and
+the cart runs into its limit (Section~\ref{sec:failures}). The supervised risk models of W1 and W2
+are nearly inert as guardians (assist share \BlPDWOneriskmodelAssist\ and
+\BlPDWTwoLSTMriskAssist\,\%): they were trained to predict failures of an unpushed pole and rarely
+fire. Against the learned pushers every rule-based team falls in every game, and the learned team in
+\BlLearnedteamLearnedpusher\,\%.
+
+\textbf{The balancer depends on its guardian.} With a guardian that never assists, the learned
+balancer falls in \BlLearnedbalancerneverMean\,\% of the games, far more than with its own guardian
+(\BlLearnedteamMean\,\%); with the XcoM rule it falls in \BlLearnedbalancerXcoMruleMean\,\%. The two
+agents co-adapted: the balancer learned a control law that \emph{assumes} timely assistance. Always
+assisting is the only rule-based guardian that comes close (\BlLearnedbalanceralwaysMean\,\%, and
+slightly fewer falls than the learned guardian against the learned pushers), but it assists 100\,\%
+of the time instead of \BlLearnedteamAssist\,\%: the learned guardian buys almost the same safety at an
+eighth of the cost (the Pareto analysis of \secref{sec:ma-pareto}{the Multi-Agent Analysis document}).
+
+\begin{table}[!t]
+\centering
+\caption{Pusher side of the baseline study: fall rate (\%) that each pusher causes on the rule-based
+teams of Table~\ref{tab:baselines} and on the learned teams (three seeds).}
+\label{tab:baselines-pusher}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Pusher & vs rule-based teams & vs learned teams \\
+\midrule
+\tabinput{\gendir tab_baselines_pusher.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Pusher side.} Table~\ref{tab:baselines-pusher} turns the comparison around. The learned pushers make the rule-based teams fall in
+\BlPusherLearnedpusherVsRule\,\% of the games, against 54--61\,\% for the heuristic pushers
+(random \BlPusherRandomVsRule, greedy \BlPusherGreedyVsRule, minimax \BlPusherMinimaxVsRule\,\%).
+Against the learned teams the heuristic pushers are harmless ($\le$\BlPusherGreedyVsLearned\,\%),
+while the learned pushers still win \BlPusherLearnedpusherVsLearned\,\% of the games.
+
+\subsection{Ablations}
+\label{sec:ablations}
+
+The brief asks for ablations that remove the reinforcement learning, the deep learning and the GANs.
+Removing RL altogether gives the rule-based agents of Section~\ref{sec:baselines}; the variants of
+Table~\ref{tab:variants} remove one learned ingredient at a time and were trained with two seeds each.
+Every final team plays the three heuristic pushers and the final pushers of the three main runs (all
+with the GAN vocabulary), and every final pusher plays the heuristic team and the three final main
+teams (with its own vocabulary). Table~\ref{tab:ablations} and Fig.~\ref{fig:ablations} give the
+results.
+
+\begin{table}[!t]
+\centering
+\caption{Ablations (mean $\pm$ std over training seeds). Team side: fall rate of the variant's final
+team against the rule-based pushers and against the final main pushers, and its assist share. Pusher
+side: fall rate that the variant's final pusher causes on the PD + XcoM team and on the final main
+teams.}
+\label{tab:ablations}
+\footnotesize
+\begin{tabular}{lcccccc}
+\toprule
+ & & \multicolumn{3}{c}{Team side (falls / assist, \%)} & \multicolumn{2}{c}{Pusher side (falls caused, \%)} \\
+Variant & Seeds & vs rule-based & vs main pushers & Assist & vs PD + XcoM & vs main teams \\
+\midrule
+\tabinput{\gendir tab_ablations.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{\textwidth}{fig_ablations}{Ablations: fall rate of each variant's team (left) and fall rate
+caused by each variant's pusher (right), against rule-based and against final main-system
+opponents.}{fig:ablations}
+
+\fig{\textwidth}{fig_variant_training}{Training of every variant (mean over its seeds): fall rate in the
+second half of each pusher phase (left) and team phase (right). The scalability variants are included
+for comparison.}{fig:variant-train}
+
+The training curves (Fig.~\ref{fig:variant-train}) already separate the variants. Without the GAN the
+team falls in almost every training game from the first to the last generation; without the guardian it
+gets worse generation after generation, as the pushers improve and nobody helps the balancer; without
+self-play the pusher phases are trivially won (the pusher only meets the generation-0 teams), so its
+pusher never faces a competent team.
+
+Every learned variant beats the rule-based opponents (all teams fall in at most
+\AbNoselfplayTeamHeur\,\% of the games against the heuristic pushers, all pushers defeat the heuristic
+team in every game), so the differences appear only against learned opponents.
+
+\textbf{Self-play is essential.} Trained only against the generation-0 opponents, the team falls in
+\AbNoselfplayTeamHeur\,\% of the games against the heuristic pushers, which it was trained against, but
+in \AbNoselfplayTeamLearned\,\% against the main pushers, against \AbMainTeamLearned\,\% for the full
+system. Robustness to learned adversaries has to be learned from learned adversaries. The
+\texttt{noselfplay} pusher is also weaker (\AbNoselfplayPusherLearned\ against \AbMainPusherLearned\,\%
+falls caused on the main teams).
+
+\textbf{Cooperation is essential.} Without the guardian the two-agent team falls in
+\AbNoguardianTeamLearned\,\% of the games against the main pushers, and in 60--75\,\% of its own training
+games in the last generation: a balancer alone cannot absorb the barrage. Its pusher, trained against
+guardian-less teams, is the strongest of all against the main teams (\AbNoguardianPusherLearned\,\%),
+a new opponent that the main teams never met, which agrees with the exploiter results of
+\secref{sec:ma-robust}{the Multi-Agent Analysis document}.
+
+\textbf{Deep policies matter, mostly for the adversary.} With linear actors for the guardian and the
+pusher the team falls in \AbLinearTeamLearned\,\% of the games against the main pushers (full system:
+\AbMainTeamLearned\,\%), and the linear pusher causes only \AbLinearPusherLearned\,\% falls on the
+main teams (full: \AbMainPusherLearned\,\%). The pusher's decision (when to start the barrage, which
+shape, which direction) is a non-linear function of the state, budget and time; a linear policy cannot
+represent it.
+
+\textbf{The W2/W4 perception did not help.} Replacing the W2 LSTM and W4 $\beta$-VAE features by the
+raw reading gave a team that falls no more often against the main pushers (in fact less,
+\AbNopercTeamLearned\ against \AbMainTeamLearned\,\%, a difference within the spread between seeds) and
+assists less (\AbNopercAssist\,\%), and a pusher of similar strength (\AbNopercPusherLearned\,\%). The frozen encoders were trained on trajectories without pushes; under
+pushes their features are partly out of distribution (the W2 risk model fires too rarely as a
+guardian on its own, Section~\ref{sec:baselines}), while the raw state contains everything a
+20-ms controller needs. Deep perception remains in the system because the brief requires it and because
+it makes the guardian's inputs interpretable (risk, latent state), but this ablation is an honest
+negative result: re-using a representation learned for another distribution is not automatically
+useful, and fine-tuning the encoders with the agents would be the next experiment.
+
+\textbf{The GAN makes the game playable.} With rectangular pulses the pusher wins in every game against
+any team, including the teams trained against pulses, whose training games end in a fall 96--99\,\% of the
+time in every generation. Pulses are one-sided and carry up to six times the net impulse of a GAN shape,
+so at the same peak force the game becomes unwinnable and the team learns nothing useful: the
+\texttt{nogan} team assists \AbNoganAssist\,\% of the time and falls in \AbNoganTeamLearned\,\% of the
+games against the GAN-vocabulary main pushers (\AbMainTeamLearned\,\% for the full system), with
+large differences between seeds. The GAN vocabulary is therefore not a cosmetic choice: it gives the
+adversary realistic, bidirectional shapes and keeps the game in the regime where both sides can learn.
+
+\textbf{Transfer from W3 slows learning but does not change the outcome.} Starting the balancer from the
+W3 DQN made the first generations harder (in seed 7 the team still fell in 61\,\% of its training games
+in generation~2, against 9\,\% from scratch), consistent with the pilot study, but the final team is
+as strong as the full system's (\AbWThreeinitTeamLearned\ against \AbMainTeamLearned\,\% falls against
+the main pushers, within the seed variability) and assists more (\AbWThreeinitAssist\,\%).
+
+
+\subsection{Statistical reliability}
+\label{sec:stats}
+
+Deep RL results vary between seeds as much as between methods~\cite{henderson2018}, and point
+estimates without intervals hide it~\cite{agarwal2021}. Two kinds of uncertainty matter here. The
+first is the sampling error of the evaluation games: pooling the 48 games of every pairing, the learned
+teams fall in \CiLTvsHeurP\,\% of \CiLTvsHeurN\ games against the heuristic pushers (Wilson 95\,\%
+interval \CiLTvsHeurLo--\CiLTvsHeurHi\,\%), the PD + XcoM team in \CiPDXvsHeurP\,\% of \CiPDXvsHeurN\
+(\CiPDXvsHeurLo--\CiPDXvsHeurHi\,\%) and the plain PD team in \CiPDNvsHeurP\,\% (\CiPDNvsHeurLo--\CiPDNvsHeurHi\,\%);
+against the learned pushers the learned teams fall in \CiLTvsLPP\,\% (\CiLTvsLPLo--\CiLTvsLPHi\,\%).
+These intervals do not overlap, so the ranking learned team $>$ PD $>$ PD + XcoM is not a sampling
+artefact. The second is the variability between training runs, which is much larger: the three final
+teams fall in between \CiLTvsLPSeedMin\ and \CiLTvsLPSeedMax\,\% of the games against the learned
+pushers, and the learned balancer with permanent assistance between \CiLBAvsLPSeedMin\ and
+\CiLBAvsLPSeedMax\,\%. Comparisons between variants (Table~\ref{tab:ablations}) are therefore reported as
+mean $\pm$ standard deviation over seeds, and only differences larger than the seed spread are
+interpreted: the effects of self-play, of the guardian, of the GAN and of deep policies on the pusher
+pass that test; the small advantage of \texttt{noperc} and \texttt{w3init} over the full system against
+learned pushers does not. Self-play in particular produces populations whose final strength depends on
+the path of the arms race (seed 7 ended with an unexploitable team, seed 42 with a dominant pusher),
+which is why the game-theoretic analysis is done per seed.
+
+\subsection{Failure analysis}
+\label{sec:failures}
+
+\fig{\textwidth}{fig_failures}{Failure analysis. Left: fall rate in the cross-play of each team type
+and the part due to the cart limit. Centre: time from the onset of the last push to the fall, for the
+learned teams against their contemporary pushers. Right: fall rate of team $g$ against pusher $g$ by
+generation, all falls and cart-limit falls.}{fig:failures}
+
+\fig{\textwidth}{fig_failure_example}{A typical failure of the final learned team (seed 42) against
+the final learned pusher: the pole survives the barrage but the cart is pushed to its limit.}{fig:failex}
+
+Failures have three different signatures (Fig.~\ref{fig:failures}). The W3 DQN falls by the
+\emph{pole angle} (\FailXWThreeDQN\,\% of its falls at the cart limit): it balances with large
+oscillations and the first push tips it over. The heuristic team falls at the \emph{cart limit}
+(\FailXPDXcoM\,\% of its falls): the PD rule survives the angle disturbance but follows the pole across
+the track, and its weak cart-centring term cannot bring it back. The learned teams fall less
+(\FailRateLearnedteams\,\% of their cross-play games) and in both ways (\FailXLearnedteams\,\% at the
+cart limit). Almost all of their falls happen during a push (\FailDuringPush\,\% within 0.64~s of the
+last onset, only \FailLate\,\% more than 2~s after it), so there is no slow drift problem: the team
+loses only when the barrage overwhelms it. Fig.~\ref{fig:failex} shows the typical case in the
+strongest pairing (seed 42, where the final pusher makes \FailFinalRate\,\% of the final team's games
+fall): the pushes tilt the pole further and further to one side (to about $-11^\circ$), the balancer
+keeps it from falling only by accelerating the cart under it, and the cart leaves the track at
+\FailExampleTime~s, with the pole also near its limit. The weakest point of the learned team is
+therefore the coupling of angle and \emph{position} under sustained pushing: it has no spare track to
+trade for angle. This suggests a stronger cart term in the shaping, or a guardian that can also act
+on the cart, as future work.

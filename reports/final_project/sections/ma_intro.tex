@@ -1,0 +1,31 @@
+\begin{abstract}
+This report analyses the multi-agent system that came out of Group~5's final project. Three PPO
+agents, a balancer and a guardian forming a care team and a pusher acting as adversary, were trained
+by population self-play in \emph{Push-and-Balance}, a three-role stochastic game built on the
+cart-pole of Workshops 1--6. We study four questions. \emph{Emergence}: which behaviours appeared
+without being programmed (a barrage of back-to-back pushes, specialisation on two GAN push shapes, a
+guardian that learns an extrapolated-centre-of-mass rule, and a balancer that depends on its
+guardian). \emph{Game theory}: Nash equilibria, values and exploitability of the empirical
+meta-games formed by all snapshots, best-response cycles, exploiters trained from scratch, and Pareto
+fronts of safety against assistance cost. \emph{Scalability}: what changes with two or three pushers
+sharing the budget. \emph{Robustness and generalisation}: distribution shifts of the physics and the
+sensors, the W5 sensor-spoofing attacker, push shapes never seen in training and opponents from other
+training runs. The equilibria never use a rule-based agent (value \NashValueMean\,\% survival on
+average), but the value that the team side can guarantee drops in later generations in two of three
+seeds: the adversary gains more from self-play than the team.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Multi-agent reinforcement learning, empirical game theory, Nash equilibrium, exploitability,
+emergent behaviour, robustness, scalability.
+\end{IEEEkeywords}
+
+\section*{Context}
+
+The game and the training procedure are specified in the System Design Document and the per-agent
+results in the Experimental Results document. Each training run produces, besides the final agents, a
+population of frozen snapshots: eight teams (the W3 DQN, a PD + XcoM heuristic team and the learned
+teams of generations 1--6) and nine pushers (random, greedy, minimax and the learned pushers of
+generations 1--6). All games below use held-out seeds and the learned agents' stochastic policies; the
+payoff for the game-theoretic analysis is the team's survival rate, which is constant-sum between the
+two sides.

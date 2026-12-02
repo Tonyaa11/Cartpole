@@ -1,0 +1,39 @@
+{
+  "variant": "noperc",
+  "seed": 42,
+  "gens": 6,
+  "steps": 200000,
+  "n_envs": 32,
+  "updates": 1,
+  "settings": {
+    "codebook": "gan",
+    "perception": false,
+    "linear": false,
+    "selfplay": true,
+    "guardian": true,
+    "n_pushers": 1,
+    "pretrained": false
+  },
+  "game": {
+    "max_steps": 500,
+    "push_peak": 0.8,
+    "push_budget": 6,
+    "wait_steps": 5,
+    "assist_kp": 2.0,
+    "assist_kd": 0.3,
+    "assist_max": 0.3,
+    "assist_cost": 0.3,
+    "noise_frac": 0.005,
+    "shaping": 1.0,
+    "gamma": 0.99,
+    "init_range": 0.05,
+    "codebook": "gan",
+    "n_pushers": 1,
+    "pole": {
+      "mass_cart": 1.0,
+      "mass_pole": 0.1,
+      "half_length": 0.5,
+      "force_mag": 10.0
+    }
+  }
+}

@@ -1,0 +1,353 @@
+% ===========================================================================
+\section{Domain Integration and Validation}
+\label{sec:domain}
+% ===========================================================================
+
+\subsection{The clinical problem: a balance-training session is a small care team}
+
+Team~5's medical adaptation in Workshop~6 was a powered ankle exoskeleton that assists standing
+balance during perturbation-based balance training (PBT)~\cite{w6report}. PBT reduces falls in
+older adults and in neurological patients by exposing them, under supervision, to controlled
+losses of balance~\cite{mansfield2015,gerards2017}. In Workshop~6 every decision was taken by a
+single controller against a fixed perturbation schedule. In a real session, however, three
+actors share the responsibility, and their goals only partly agree:
+\begin{itemize}
+\item the \textbf{exoskeleton controller} keeps the patient upright with as little torque as
+possible (assist as needed~\cite{marchalcrespo2009});
+\item a \textbf{safety monitor} (today a therapist's hand or a harness operator) decides when to
+intervene, and intervening too often defeats the purpose of training;
+\item the \textbf{therapist} decides when and how strongly to perturb, and wants the patient
+challenged near the limit of stability, the \emph{challenge point} of motor
+learning~\cite{guadagnoli2004}, but never on the floor.
+\end{itemize}
+This is the brief's ``medical team coordination and treatment decision-making under uncertainty'':
+a team (exoskeleton and monitor) must coordinate, and a decision maker (therapist) must dose a
+treatment for a patient whose response is uncertain. Push-and-Balance was designed so that this
+session is the \emph{same game} with clinical parameters (Table~\ref{tab:mapping}).
+
+\begin{table}[!t]
+\centering
+\caption{From the game to the rehabilitation session: roles, actions, observations, payoffs and
+initialisation of the agents.}
+\label{tab:mapping}
+\footnotesize
+\begin{tabularx}{\textwidth}{L{2.0cm}L{4.4cm}X}
+\toprule
+Game role & Rehab-session agent & Action, observation and initialisation \\
+\midrule
+Balancer & Exoskeleton controller & 5 ankle-torque levels $\{-1,-0.5,0,0.5,1\}\times50$~N\,m every 20~ms; reads the patient state mapped to CartPole units (the W6 preprocessing); actor = the W6 fine-tuned DQN-5 network read as logits $Q/T$ \\
+Guardian & Safety monitor & switches on the W6 tuned damping assist ($\tau=0.3\,mgh\,v_{\mathrm{COM}}/h$); reads the W6 fine-tuned LSTM (the W2 architecture adapted to patients) and the W4 latent, 68 values as in the game; actor initialised from the final game guardian \\
+Pusher & Therapist & chooses one of 8 GAN shapes $\times$ 2 directions $\times$ 2 intensities (1 or 2~m/s$^2$ peak platform acceleration) or waits 0.1~s; at most 5 perturbations per 15-s trial, at least 2.5~s apart, none in the first 2~s; same 10 inputs as the game pusher; hidden layers copied from the final game pusher, new 33-action output layer \\
+Patient & Part of the environment & the W6 delayed-PD postural controller of each virtual patient, with sensory noise, motor noise and an impairment; every patient is a different ``opponent'' \\
+\midrule
+Team payoff & & $+1$ per step standing $-0.1(\tau/\tau_{\max})^2$ (W6 torque cost) $-0.3$ per assisted step \\
+Therapist payoff & clinical (mixed motive) & $+0.1$ per step with margin of stability $<0.3$ while standing (near-fall), $-20$ per fall \\
+ & stress (zero-sum) & $-1$ per step standing (worst-case testing, as the W6 GAN adversary) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Margin of stability.} The W6 preprocessing normalises the extrapolated centre of
+mass~\cite{hof2005} by the patient's limits of stability, so that $\pm1$ is the edge of the foot;
+the margin of stability is $\mathrm{MoS}=1-|\mathrm{XcoM}_n|$. A standing patient with
+$\mathrm{MoS}<0.3$ is in a near-fall: close enough to the limit to train the balance response.
+The clinical therapist is rewarded for such moments and heavily penalised for falls, so its
+interest is \emph{neither} cooperative nor adversarial with the care team: both want no falls,
+but the therapist wants the patient closer to the limit than the team does. The stress mode makes
+the therapist a pure adversary and is used, as in Workshop~6, to find worst cases.
+
+\subsection{Virtual patients, protocol and training}
+
+The patients are the W6 virtual cohort: 300 people with sex, age group (young, middle, older),
+anthropometry, an impairment (none, sensory loss, neural delay or muscle weakness) with a severity
+in $[0.2,1]$, and a device grade (clinic or consumer sensors), split by patient into 160 training,
+40 validation and 100 test patients. The test split is balanced (50 women and 50 men; 34 young, 34
+middle-aged and 32 older; 28 without impairment and 24 in each impairment group). Each trial lasts
+15~s at 50~Hz, starts with 1.5~s of quiet-standing calibration, and a patient who falls is caught by the harness and
+frozen until the trial ends.
+
+The care team and the therapist are fine-tuned \emph{together} on the training patients with the
+same alternating scheme as the game (\secref{sec:selfplay}{System Design document}): three
+generations, each a therapist phase and a team phase of 40 trials of 16 patients drawn at random.
+The pools start with the W6 standard of care: a protocol therapist (random perturbations, as in the
+W6 trial schedules) and the W6 tuned PD assist always on. Two clinical runs (seeds 42 and 7) and
+one stress run (seed 42) were trained.
+
+\textbf{Evaluation.} All conditions play the same 100 held-out test patients (never used by W6
+training nor by this fine-tuning) for 4 trials each, with common random numbers: the same session
+seed, hence the same sensor and motor noise, for every condition. The care teams are: no assist;
+the W6 tuned PD always on; the W6 DQN-5 exoskeleton alone; the W6 risk-gated PD (assist while the
+W6 LSTM risk exceeds 0.1, held for 0.5~s); and the learned teams. The therapists are the protocol
+and the learned therapists. The clinical metrics are the falls per patient-trial (safety), the
+near-fall time per trial (training stimulus), the mean exoskeleton torque (effort), the share of
+assisted time, and the number and intensity of perturbations (dose).
+
+
+
+\subsection{Multi-agent fine-tuning}
+
+\fig{0.82\textwidth}{fig_rehab_training}{Fine-tuning of the rehab agents on the 160 training patients:
+falls and near-fall time per trial in the therapist phases (solid) and team phases (dashed) of each
+generation.}{fig:rehab-train}
+
+Figure~\ref{fig:rehab-train} shows the three rehab runs. In the clinical runs the therapist quickly
+learns to raise the near-fall time while the team keeps falls low; the generation-by-generation
+evaluation on the test patients confirms it: against the W6 PD assist, the near-fall time produced by
+the clinical therapist of seed 42 grows from \RhProgClinicalsFourTwoGOneTherChal\ to
+\RhProgClinicalsFourTwoGThreeTherChal~s per trial over three generations, with falls staying between
+\RhProgClinicalsFourTwoGOneTherFalls\ and \RhProgClinicalsFourTwoGThreeTherFalls\,\%. The care teams
+keep the falls against the protocol therapist at or below \RhProgClinicalsFourTwoGThreeTeamFalls\,\%
+(seed 42) and \RhProgClinicalsSevenGThreeTeamFalls\,\% (seed 7) after the last generation. The stress
+therapist, whose only reward is a fall, learns much less: falls are rare against capable care teams,
+so its reward is sparse.
+
+\subsection{Validation on held-out patients}
+\label{sec:dom-validation}
+
+\begin{table}[!t]
+\centering
+\caption{Care teams on the 100 held-out test patients with the protocol therapist (4 trials per
+patient). Falls per patient-trial, near-fall time per trial, mean absolute exoskeleton torque, share of
+assisted time, and perturbations per trial.}
+\label{tab:rehab-prot}
+\footnotesize
+\begin{tabular}{lccccc}
+\toprule
+Care team & Falls (\%) & Near-fall (s) & $|\tau|$ (N\,m) & Assist (\%) & Perturbations \\
+\midrule
+\tabinput{\gendir tab_rehab_protocol.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Safety with the standard protocol.} Table~\ref{tab:rehab-prot} plays every care team with
+the protocol therapist, i.e.\ the perturbation schedules used in Workshop~6. Without assistance the
+test patients fall in \RhNoassistXProtocolFalls\,\% of the trials. The W6 standard of care brings
+this down in three ways: the tuned PD assist always on (\RhWSixPDalwaysXProtocolFalls\,\% falls, but
+assisting \RhWSixPDalwaysXProtocolAssist\,\% of the time and leaving almost no near-fall time,
+\RhWSixPDalwaysXProtocolChal~s), the W6 DQN-5 exoskeleton (\RhWSixDQNFiveXProtocolFalls\,\% falls with
+a mean torque of \RhWSixDQNFiveXProtocolTau~N\,m, an order of magnitude more than any other
+controller), and the risk-gated PD (\RhWSixriskgatedXProtocolFalls\,\% falls, \RhWSixriskgatedXProtocolAssist\,\%
+assisted time). The learned clinical care teams reach \RhLearnedclinicalsFourTwoXProtocolFalls\ and
+\RhLearnedclinicalsSevenXProtocolFalls\,\% falls (seeds 42 and 7) with a mean torque of
+\RhLearnedclinicalsFourTwoXProtocolTau\ and \RhLearnedclinicalsSevenXProtocolTau~N\,m and almost no
+assisted time (\RhLearnedclinicalsFourTwoXProtocolAssist\ and \RhLearnedclinicalsSevenXProtocolAssist\,\%).
+They are safer than the risk-gated W6 controller and close to the always-on assist, while letting the
+patient do most of the work, which is what ``assist as needed'' asks for~\cite{marchalcrespo2009}.
+
+\textbf{A new division of labour.} In the game the guardian assisted in about 13\,\% of the steps. In
+the rehab session the monitor learned to stay almost silent: the exoskeleton, which can produce up to
+50~N\,m, handles the perturbations with short torque pulses, and the assist (a damping torque that
+also resists the patient's own corrections) is costly and rarely needed. The roles were transferred,
+but the team re-negotiated who does what for the new plant, an instance of emergent coordination that
+a fixed rule would not provide.
+
+\begin{table}[!t]
+\centering
+\caption{Learned therapists (clinical and stress, seed 42) with every care team (100 test patients, 4
+trials each): falls, near-fall time, perturbations per trial and mean intensity (m/s$^2$). The clinical
+therapist of seed 7 gives the same picture (Fig.~\ref{fig:rehab-grid}).}
+\label{tab:rehab-ther}
+\footnotesize
+\begin{tabular}{llcccc}
+\toprule
+Care team & Therapist & Falls (\%) & Near-fall (s) & Perturbations & Intensity \\
+\midrule
+\tabinput{\gendir tab_rehab_therapists.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{0.8\textwidth}{fig_rehab_grid}{All care teams against all therapists on the held-out patients. Left:
+falls per patient-trial. Right: near-fall (training stimulus) time per trial.}{fig:rehab-grid}
+
+\textbf{Training stimulus with the learned therapist.} The clinical therapist changes the session much
+more than the care team does (Table~\ref{tab:rehab-ther}, Fig.~\ref{fig:rehab-grid}). Paired with the
+learned care team of its own run, it raises the near-fall time per trial from
+\RhLearnedclinicalsFourTwoXProtocolChal~s (protocol) to \RhLearnedclinicalsFourTwoXLearnedclinicalsFourTwoChal~s,
+about fifteen times more training stimulus, at the price of \RhLearnedclinicalsFourTwoXLearnedclinicalsFourTwoFalls\,\%
+falls. It does so by \emph{dose escalation}: it uses almost the whole budget
+(\RhLearnedclinicalsFourTwoXLearnedclinicalsFourTwoPert\ perturbations per trial), the higher intensity
+in \RhHighShareLearnedclinicalsFourTwo\,\% of them, and it launches when the patient is stable (mean
+margin of stability at launch \RhLaunchMosLearnedclinicalsFourTwo), spacing them by the minimum
+recovery interval allowed by the protocol (Fig.~\ref{fig:rehab-trace}). The same therapist is safe only
+with a safety net: with the W6 PD assist the falls are \RhWSixPDalwaysXLearnedclinicalsFourTwoFalls\,\%
+for a near-fall time of \RhWSixPDalwaysXLearnedclinicalsFourTwoChal~s, but with no assistance the falls
+jump to \RhNoassistXLearnedclinicalsFourTwoFalls\,\%. The therapist learned a policy that is good
+\emph{for the team it trained with}, the medical face of the co-adaptation found in the game.
+
+\fig{0.56\textwidth}{fig_rehab_pareto}{Safety versus training stimulus for all care-team and therapist
+pairs on the held-out patients. Outlined points are Pareto-efficient.}{fig:rehab-pareto}
+
+\textbf{The clinical trade-off.} No pair is best on both safety and stimulus, so the right choice is a
+clinical decision. Fig.~\ref{fig:rehab-pareto} shows the Pareto front: it has \RhParetoN\ pairs, and
+\RhParetoLearned\ of them involve a learned agent. The W6 standard (PD assist with the protocol
+therapist) is the safest end of the front; pairs with the learned clinical therapist populate the
+high-stimulus end; and the pairing of the W6 PD assist with the learned clinical therapist is a
+practical middle point (about \RhWSixPDalwaysXLearnedclinicalsFourTwoFalls\,\% falls and
+\RhWSixPDalwaysXLearnedclinicalsFourTwoChal~s of near-fall per trial). The learned agents therefore
+extend the set of options available to the clinician rather than replacing the standard of care.
+
+\textbf{Stress testing.} The stress-mode therapist, rewarded only for falls, makes the patients without
+assistance fall in \RhNoassistXLearnedstresssFourTwoFalls\,\% of the trials and the learned clinical team
+in \RhLearnedclinicalsFourTwoXLearnedstresssFourTwoFalls\,\%. It is a weaker adversary than the clinical
+therapist (whose fall penalty paradoxically pushed it to the strongest safe dose), a reminder that
+worst-case testing needs an adversary with a learnable reward signal, as the W6 GAN adversary had.
+
+\subsection{Subgroups and personalisation}
+\label{sec:dom-subgroups}
+
+\begin{table}[!t]
+\centering
+\caption{Falls per patient-trial (\%) by subgroup with the protocol therapist. Columns: no assist,
+W6 PD always, W6 DQN-5, W6 risk-gated, learned clinical team (seeds 42 and 7). $n$: test patients in
+the subgroup.}
+\label{tab:rehab-sub}
+\footnotesize
+\begin{tabular}{llccccccc}
+\toprule
+Attribute & Level & $n$ & None & PD & DQN-5 & Risk-g. & L s42 & L s7 \\
+\midrule
+\tabinput{\gendir tab_rehab_subgroups.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{0.82\textwidth}{fig_rehab_subgroups}{Falls by impairment and by age group with the protocol
+therapist.}{fig:rehab-sub}
+
+\textbf{Who is at risk.} Without assistance, patients with neural delay and older patients fall most
+(Table~\ref{tab:rehab-sub}, Fig.~\ref{fig:rehab-sub}). With the protocol therapist, the learned care
+team removes the falls of every group except muscle weakness (\RhSubLPWeakness\,\%) and older patients
+(\RhSubLPOlder\,\%), the same residual groups as the W6 risk-gated controller (\RhSubRPWeakness\ and
+\RhSubRPOlder\,\%): weak ankles limit what any controller can do through the ankle.
+
+\fig{0.8\textwidth}{fig_rehab_dose}{Dose personalisation. Left: mean intensity chosen by the learned
+therapists for each test patient versus the patient's severity. Centre: margin of stability at the
+moment of each perturbation. Right: near-fall time per impairment group with the learned clinical team,
+protocol versus learned clinical therapist.}{fig:rehab-dose}
+
+\textbf{No personalisation of the dose.} The learned therapists do \emph{not} adapt the intensity to
+the patient (Fig.~\ref{fig:rehab-dose}): the correlation between a patient's severity and the mean
+intensity chosen for them is \RhDoseCorrLearnedclinicalsFourTwo\ for the clinical therapist and
+\RhDoseCorrLearnedstresssFourTwo\ for the stress therapist. Its observation contains the patient's
+state and risk but no patient attributes, and with the learned care team the same aggressive dose is
+safe for most patients. Not for all: with the learned clinical therapist and team, older patients fall
+in \RhSubLTOlder\,\% of the trials and patients with neural delay in \RhSubLTDelay\,\%, against
+\RhSubLTYoung\,\% for young patients (with the W6 PD assist as the team: \RhSubPTOlder\ and
+\RhSubPTDelay\,\%). An average improvement in training stimulus hides a concentration of risk in the
+most vulnerable groups, exactly the pattern that clinical fairness audits look
+for~\cite{obermeyer2019}. A deployable therapist would need the patient's profile in its input,
+subgroup-specific dose limits, or both.
+
+\fig{0.86\textwidth}{fig_rehab_trace}{One trial of a held-out patient (\RhTraceImp\ impairment, \RhTraceAge,
+severity \RhTraceSev) with the learned clinical care team and therapist. Top: margin of stability
+(orange dashed: near-fall threshold; red: edge of the base of support). Middle: exoskeleton torque.
+Bottom: W6 LSTM fall risk and monitor assist. Vertical lines: perturbation onsets chosen by the
+therapist.}{fig:rehab-trace}
+
+\textbf{A session as the clinician would see it.} Figure~\ref{fig:rehab-trace} shows one trial of a
+test patient. The therapist delivers \RhTraceN\ perturbations, each as soon as the protocol allows; each
+one drives the margin of stability below the near-fall threshold (down to \RhTraceMinMos, i.e.\ the
+extrapolated centre of mass briefly beyond the toes) and the exoskeleton answers with two opposite
+torque pulses that bring the patient back within about half a second. The W6 risk spikes at two of the
+perturbations; the monitor does not assist, because the exoskeleton already recovers the patient. In
+the model a negative margin can be recovered with ankle torque because a fall is defined by the centre
+of mass, not by its extrapolation, leaving the foot; in a real patient such a perturbation might
+trigger a step, which this model does not include.
+
+\subsection{Outputs meaningful to clinicians}
+\label{sec:dom-outputs}
+
+A therapist will not read a cross-play matrix. Every quantity the rehab agents produce is therefore
+expressed in the vocabulary of balance rehabilitation, and the evaluation writes, for every patient
+and trial, a \emph{session report} with:
+\begin{itemize}
+\item \textbf{Safety}: falls (caught by the harness), and the side of the fall.
+\item \textbf{Training stimulus}: time spent in near-fall (margin of stability below 0.3), the
+quantity that the challenge-point framework~\cite{guadagnoli2004} asks to keep high but bounded.
+\item \textbf{Dose}: number of perturbations, their direction, shape and intensity
+(m/s$^2$ of platform acceleration), and the margin of stability at the moment each one was
+delivered, so that the therapist can see whether a perturbation arrived when the patient was
+already unstable.
+\item \textbf{Assistance}: mean exoskeleton torque (N\,m) and the share of time the monitor switched
+on the assist, i.e.\ how much of the balance the patient produced alone (assist-as-needed,
+\cite{marchalcrespo2009}).
+\item \textbf{Risk trace}: the W6 LSTM fall risk over time, the signal that drove the monitor, with
+the moments of each intervention (Fig.~\ref{fig:rehab-trace}).
+\end{itemize}
+These are the outcome measures already used in PBT studies (falls, near-falls, perturbation
+intensity and number)~\cite{mansfield2015,gerards2017} and in exoskeleton evaluation (assistance
+torque)~\cite{emmens2018}. Aggregated by subgroup (Table~\ref{tab:rehab-sub}) they answer the
+questions a clinic would ask before adopting the system: is it safe for my patients, does it train
+them, and for whom does it work less well. A model-facts label~\cite{sendak2020} for the deployed
+system would summarise exactly these numbers, the cohort they come from and the known failure
+modes.
+
+\subsection{Deployment limits}
+\label{sec:dom-limits}
+
+The validation above is \emph{in silico}, and its limits must be stated as clearly as its results.
+\begin{enumerate}
+\item \textbf{Virtual patients.} The cohort is a parametric model (delayed PD postural control with
+noise and four impairment types) calibrated to the literature, not to measured patients. The agents
+may exploit regularities of the model that real people do not have; this is the sim-to-real problem
+of robotics~\cite{tobin2017,peng2018} with the added variability of human behaviour (fear,
+fatigue, learning within the session).
+\item \textbf{Co-adapted agents.} The exoskeleton and the monitor were trained together and depend on
+each other (finding E4 of \secref{sec:ma-emergent}{the Multi-Agent Analysis document}). They must be
+deployed, verified and updated as one system; replacing one of them invalidates the validation.
+\item \textbf{The therapist is a recommender, not an actor.} The learned therapist chooses timing and
+intensity to maximise near-falls under a fall penalty. Its policy is calibrated to the safety net it
+was trained with: paired with a care team that never assists, the same therapist causes many more
+falls (Table~\ref{tab:rehab-ther}). In any deployment its choices must stay within the bounds of the
+clinical protocol (intensity, number, minimum interval) and be confirmed by a human therapist.
+\item \textbf{Shift and rare cases.} The test patients come from the same generator as the training
+patients. Subgroups with fewer patients have wide uncertainty, and the stress-mode therapist shows that
+a deliberately adversarial perturbation schedule can still produce falls. Guidelines for RL in
+healthcare~\cite{gottesman2019} and for responsible clinical ML~\cite{wiens2019,kelly2019} call for
+prospective evaluation and continuous monitoring, which this project cannot provide.
+\item \textbf{Fairness.} Subgroup results must be monitored after deployment: a model that works
+on average can fail systematically for a group under-represented in its data~\cite{obermeyer2019}.
+\end{enumerate}
+
+\subsection{Integration with clinical systems}
+\label{sec:dom-integration}
+
+\fig{0.8\textwidth}{fig_integration}{Proposed integration. Real-time layer on the exoskeleton
+controller; session layer on the clinic workstation, where the therapist confirms each suggested
+perturbation; data layer that writes the session report to the electronic health record through
+FHIR resources.}{fig:integration}
+
+Figure~\ref{fig:integration} shows how the three agents would sit in a clinic.
+
+\textbf{Real-time layer (50~Hz).} The exoskeleton policy and the safety monitor run on the
+device's embedded controller, next to a hard-coded safety envelope (torque, velocity and
+range-of-motion limits, emergency stop) that has priority over the learned policies, as required for
+rehabilitation robots by IEC~80601-2-78~\cite{iec80601}. The monitor reads the same signals as in
+simulation (the sway estimates of the device's IMU, mapped to CartPole units by the W6 preprocessing,
+and the LSTM risk computed from them) and logs every intervention.
+
+\textbf{Session layer.} The therapist agent runs on the clinic workstation that drives the
+perturbation platform or treadmill. It \emph{proposes} the next perturbation (time, direction,
+intensity); the therapist accepts, modifies or rejects it. The protocol limits (maximum intensity,
+number per trial, minimum interval) are enforced outside the learned policy. This keeps a
+human in the loop for the only decision that deliberately increases risk.
+
+\textbf{Data layer.} At the end of a session the report of Section~\ref{sec:dom-outputs} is written
+to the electronic health record as HL7 FHIR resources: \texttt{Observation} resources for falls,
+near-fall time, perturbation dose and assistance (with LOINC or local codes), a \texttt{Device}
+resource for the exoskeleton and the software version of each agent, and a \texttt{Procedure} for
+the training session. A SMART-on-FHIR application~\cite{mandel2016} can then display the session
+history next to the rest of the patient's record, and the same resources feed the post-market
+monitoring of the subgroups.
+
+\textbf{Regulation and life cycle.} The learned controllers are medical-device software: they would
+be developed under IEC~62304~\cite{iec62304}, with a risk analysis under ISO~14971~\cite{iso14971}
+in which the failure modes found here (co-adaptation, cart-limit-like drift of the support base,
+therapist over-challenge) are hazards with explicit mitigations. Re-training on new patient data
+would follow a predetermined change control plan~\cite{fdapccp} and good machine learning
+practice~\cite{gmlp}. In Colombia, the exoskeleton with its software would need INVIMA sanitary
+registration as a medical device (Decreto 4725 de 2005~\cite{decreto4725}), and the session data are
+health data protected by Ley 1581 de 2012~\cite{ley1581}, which requires informed consent and
+purpose limitation for their use in re-training.

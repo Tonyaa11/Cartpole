@@ -1,0 +1,24 @@
+{
+  "train_time_s": 1103.8261637687683,
+  "team_names": [
+    "gen0 (W3 DQN)",
+    "heuristic (PD + XcoM)",
+    "team g1",
+    "team g2",
+    "team g3",
+    "team g4",
+    "team g5",
+    "team g6"
+  ],
+  "push_names": [
+    "Random",
+    "Greedy",
+    "Minimax",
+    "pusher g1",
+    "pusher g2",
+    "pusher g3",
+    "pusher g4",
+    "pusher g5",
+    "pusher g6"
+  ]
+}

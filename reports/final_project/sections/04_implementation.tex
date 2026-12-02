@@ -1,0 +1,112 @@
+% ===========================================================================
+\section{Implementation}
+\label{sec:impl}
+% ===========================================================================
+
+\subsection{Code organisation}
+
+The final project lives in the same repository as Workshops 1--6 and imports their modules
+instead of copying them. The new code follows the layout requested by the brief:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{ll}
+\toprule
+Path & Content \\
+\midrule
+\texttt{src/environment/physics.py} & vectorised cart-pole with push and assist inputs (Eq.~1--2) \\
+\texttt{src/environment/perception.py} & 16-step window, W1 features, frozen W2 LSTM and W4 $\beta$-VAE encoders \\
+\texttt{src/environment/codebook.py} & GAN, library and pulse push vocabularies (cached) \\
+\texttt{src/environment/push\_balance.py} & the vectorised three-role game (rules, rewards, options) \\
+\texttt{src/environment/rollout.py} & synchronous runner: rosters, learners, SMDP bookkeeping, traces \\
+\texttt{src/environment/rehab\_session.py} & the same roles on the W6 virtual patients \\
+\texttt{src/agents/ppo.py}, \texttt{dqn.py} & PPO actor-critic with SMDP-GAE; Double DQN (pilot) \\
+\texttt{src/agents/roles.py} & observations, networks and learners of each role; policy snapshots \\
+\texttt{src/agents/heuristics.py} & W1-style rule-based agents of every role \\
+\texttt{src/train.py}, \texttt{src/train\_rehab.py} & population self-play (game and rehab session) \\
+\texttt{src/evaluate.py} & cross-play, baselines, ablations, scalability, robustness, generalisation, rehab \\
+\texttt{src/evaluation/gametheory.py} & meta-game LPs: Nash mixtures, value, exploitability, cycles \\
+\texttt{src/evaluation/rehab\_eval.py} & held-out patient evaluation of the rehab session \\
+\texttt{src/evaluation/make\_report\_final.py} & every figure, table and number of the reports \\
+\texttt{scripts/integration\_test.py} & end-to-end checks of Workshops 1--6 and of the final project (\texttt{--w 7}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Vectorisation.} The game, the perception modules and the policies all work on batches
+of games: 32 games advance in lock-step during training and 48 during evaluation, and the W2
+LSTM and the W4 encoder run once per step for the whole batch. The runner groups the games by
+the opponent drawn for them (one forward pass per roster member), keeps one pending option per
+game for the pusher, and resets finished games individually after their terminal transitions
+have been stored.
+
+\textbf{Interfaces.} Every policy, learned or rule-based, exposes \texttt{act(P, env, idx)} where
+\texttt{P} is the perception dictionary of all games and \texttt{idx} the games it controls. The
+learners add \texttt{store}, \texttt{end\_episode} and \texttt{update}. Frozen snapshots are saved
+as \texttt{checkpoints/final/<variant>\_s<seed>/gen<k>\_<role>.pt} with their role, observation
+variant and metadata, and reloaded by \texttt{load\_policy}.
+
+\subsection{Development history and negative results}
+\label{sec:pilot}
+
+Four problems found during development changed the design; their logs are kept in
+\texttt{runs/final/pilots/}.
+
+\textbf{DQN did not scale to the game.} The first version used the Double DQN of Workshop~3 for
+the three roles, with a push peak of 1.2~N. Over three self-play generations with 150k steps per
+phase the team fell in 98--100\,\% of its training episodes. Two controlled tests isolated the
+cause: a DQN balancer from scratch, with no pushes and 8 updates per vector step, still lasted
+only about 100 steps after 90k steps, and a DQN balancer started from the W3 network did not
+improve against random 0.8~N pushes. A PPO balancer from scratch solved the push-free task
+(497.6 steps, 2\,\% falls) by 140k steps and reached a 51\,\% fall rate against the three
+heuristic pushers by 96k steps. We therefore switched all roles to PPO.
+
+\textbf{Transfer from the W3 DQN was negative.} Reading the W3 Q-values as logits ($Q/T$) gives a
+sensible initial policy, but in the pilot this balancer still fell in 98\,\% of the games after
+153k steps against pushers, while the same architecture from scratch learned. The W3 DQN is a
+bang-bang controller that balances with large oscillations (its pole angle reaches
+$|\theta|\approx0.2$~rad, close to the $0.21$~rad limit, even without pushes), so every push finds
+it near the edge, and its sharp logits leave PPO little room to explore. The main system starts
+from random weights of the W3 architecture, and \texttt{w3init} is kept as an ablation; with the final
+training schedule it slowed the first generations but reached the same final strength
+(\secref{sec:ablations}{Experimental Results document}).
+
+\textbf{Calibration and bugs.} A 1.2~N push made the game unwinnable for every team; 0.8~N
+gives a contest. A pure damping assist ($Q_a=-D\dot\theta$, the W6 exoskeleton law) was too weak
+against pushes, so the assist became a saturated spring-damper. The minimax pusher, as first
+written, waited for an opening that a good team never offered and ended most games without
+pushing; budget pacing fixed it, and all reported runs were trained after the fix. An ordering bug let a new pusher decision overwrite the pending one before its return had been
+stored; options are now closed before new decisions are recorded.
+
+\textbf{Greedy snapshots distorted the game.} In a first complete set of runs the frozen
+snapshots acted greedily (arg-max of the actor). The cross-play matrices were then almost binary
+(most pairings had either 0\,\% or 100\,\% survival over 48 games) and some final teams that fell in
+only 6\,\% of their stochastic training games fell in every greedy game against the later learned pushers: a balancer that has learned
+to alternate left and right at random behaves very differently when it always picks the more
+likely action. Since the snapshots are opponents of the next generation, the mismatch also
+biased training. All reported runs were retrained with stochastic snapshots.
+
+\subsection{Compute, seeds and reproducibility}
+
+All experiments ran on a 2-core CPU container without GPU (PyTorch~\cite{paszke2019}, single
+thread per process). One training run (6 generations, 2.4M environment steps) takes between \TrMinMinutes{} and
+\TrMaxMinutes~minutes, depending on how many runs share the two cores; the 9 variants $\times$ 2--3 seeds and the 3 rehab runs took a few
+hours in total, and the full evaluation about one hour. Every run writes its configuration
+(\texttt{config.json}: variant switches, game parameters, steps, seeds), its training log (one row
+per episode) and its timing; the seed fixes the network initialisation, the opponent draws, the
+initial states and the sensor noise. Evaluation seeds are disjoint from training seeds. The
+complete pipeline is:
+\begin{center}
+\footnotesize
+\begin{tabular}{l}
+\texttt{python src/train.py --variant main --seed 42} \quad (and seeds 7, 99; other variants with \texttt{--variant}) \\
+\texttt{python src/train\_rehab.py --mode clinical --seed 42} \quad (also \texttt{--mode stress}, seed 7) \\
+\texttt{python src/evaluate.py --part all} \\
+\texttt{python src/evaluation/make\_report\_final.py} \\
+\texttt{python scripts/integration\_test.py --w 7} \\
+\end{tabular}
+\end{center}
+The README gives the same steps for a local machine and for Google Colab, and the integration
+test checks the physics against Workshop~3, the online W1 features against the W1 pipeline, the
+game rules (budget, forces, constant-sum rewards), a short PPO training run, the game-theory
+solver on a known game, the saved snapshots and results, and a rehab session.
