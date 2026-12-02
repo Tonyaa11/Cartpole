@@ -133,6 +133,84 @@
 \end{frame}
 
 % ==================================================================
+\section{Technical Implementation}
+% ==================================================================
+
+\begin{frame}{Observations, Actions \& Networks}
+  \footnotesize
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    \textbf{Role} & \textbf{Observation (dim)} & \textbf{Actions} & \textbf{Network} \\
+    \midrule
+    Balancer
+      & $(x,\dot{x},\theta,\dot{\theta})$ \hfill (4)
+      & \{left, right\}
+      & W3 QNet $\to$ logits $Q/T$ \\[3pt]
+    Guardian
+      & W2-LSTM hidden (64)
+      & \{standby, assist\}
+      & MLP $68 \to 128 \to 128 \to 2$ \\
+      & $+$ W2 risk (1) $+$ W4 VAE (2) $+$ flag (1) \hfill (68)
+      & & from scratch \\[3pt]
+    Pusher
+      & raw reading (4) $+$ budget/time/flag (3)
+      & wait $+$ 8 shapes $\times$ 2 dirs
+      & MLP $10 \to 128 \to 128 \to 17$ \\
+      & $+$ W2 risk (1) $+$ W4 latent (2) \hfill (10)
+      & = 17 actions
+      & from scratch \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{8pt}
+  \textbf{All learners:} PPO actor-critic, separate actor/critic optimisers\\[4pt]
+  \begin{tabular}{@{}llll@{}}
+    clip $\varepsilon = 0.2$ &
+    GAE $\lambda = 0.95$ &
+    $\gamma = 0.99$ &
+    epochs $= 8$ \\
+    lr$_\text{actor}$ $= 1\text{e-}4$ (bal.) / $3\text{e-}4$ &
+    minibatch $= 256$ &
+    horizon $= 4096$ &
+    grad-norm clip $= 0.5$ \\
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Reward Functions \& Why PPO}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \textbf{Reward design --- constant-sum in survival}\\[6pt]
+      At each step $t$:
+      \[
+        r_\text{team} = \underbrace{\mathbf{1}[\text{alive}]}_{\text{survive}} -
+                        \underbrace{0.3 \cdot \mathbf{1}[\text{assist}]}_{\text{cost}} +
+                        \underbrace{\gamma\,\Phi(s') - \Phi(s)}_{\text{W3 shaping}}
+      \]
+      \[
+        r_\text{push} = -\mathbf{1}[\text{alive}] - (\gamma\,\Phi(s') - \Phi(s))
+      \]
+      \begin{itemize}
+        \item Team earns +1 per step alive; pays 0.3 per assist
+        \item Pusher earns exactly $-r_\text{team}$ on survival (zero-sum backbone)
+        \item $\Phi(s)$ = W3 danger potential (reward shaping)
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{Why PPO and not DQN (W3)?}\\[6pt]
+      Pilot study (\texttt{runs/final/pilots/}):
+      \begin{itemize}
+        \item Double DQN needed $>$100k steps per phase to converge
+        \item DQN with W3 init did not improve against pushers within 150k steps
+        \item Opponents change every generation $\Rightarrow$ non-stationary targets
+      \end{itemize}
+      \vspace{6pt}
+      PPO is \textbf{on-policy}: never replays transitions from old opponents.\\[4pt]
+      IPPO is a strong MARL baseline (de Witt et al.\ 2020; Yu et al.\ 2022).
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==================================================================
 \section{Training: Self-Play}
 % ==================================================================
 
